@@ -42,7 +42,7 @@ def getRequest(r_url):
     api_config = getConfigKeys(config_file)
     api_headers = setHeaders(api_config)
     setIndex(api_config)
-    r = requests.get(url=r_url, headers=api_headers)
+    r = requests.get(url=r_url, headers=api_headers, timeout=15)
     response = r.content.decode("utf-8")
     json_response = json.loads(response)
     return json_response

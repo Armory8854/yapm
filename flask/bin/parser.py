@@ -3,6 +3,7 @@ import dateutil.parser
 from bs4 import BeautifulSoup
 import feedparser
 import json
+import os
 import requests
 from opml import OpmlDocument
 from pathlib import Path
@@ -44,31 +45,34 @@ def urlPagination(url, max_downloads, page_number=1):
     entries = d.entries[start_index:end_index]
     return entries, podcast_title, podcast_image
 
+## Prefer an audio enclosure, then any enclosure, then whatever link there is
+def getEpisodeLink(entry):
+    enclosures = [link for link in entry['links'] if link.get('rel') == 'enclosure' and link.get('href')]
+    for link in enclosures:
+        if link.get('type', '').startswith('audio/'):
+            return link['href']
+    if enclosures:
+        return enclosures[0]['href']
+    return entry['links'][0]['href']
+
 def dictCreation(entry, iteration):
     print(entry)
-    try:
-        episode_link = entry['links'][1]['href']
-    except:
-        episode_link = entry['links'][0]['href']
+    episode_link = getEpisodeLink(entry)
     print(episode_link)
-    # This is to make sure we catch unconventional enclosures
-    if "mp3" not in episode_link:
-        episode_link = entry['links'][0]['href']
-        print(episode_link)
     episode_title = entry['title']
     episode_date = dateParser(entry['published'])
     episode_description = str(entry['description'])
     # Podcasts have chapters you know! but only sometimes :(
     try:
         episode_chapters_url = entry['podcast_chapters']['url']
-        episode_chapters_response = requests.get(episode_chapters_url)
+        episode_chapters_response = requests.get(episode_chapters_url, timeout=10)
         try:
             episode_chapters_json = episode_chapters_response.json()['chapters']
             episode_chapters = bytes(json.dumps(episode_chapters_json),'utf-8')
         except:
             print("JSON error for some reason")
             episode_chapters = ""
-    except KeyError as e:
+    except (KeyError, requests.exceptions.RequestException) as e:
         print(f"{episode_title} has no chapters, or an error occured")
         print(f"{e}")
         episode_chapters = ""
@@ -120,25 +124,27 @@ def exportToOPML(db_file, opml_file):
     data = gatherPodcastSources(db_file)
     titles = data[0]
     urls = data[2]
-    pod_range = range(len(titles))
-    if pod_range == 0:
-        print("No podcasts to add - try adding some!")
-    else:
-        for i in pod_range:
-            opml.add_rss(
-                title=titles[i], 
-                text=titles[i],
-                xml_url=urls[i]
-            )
-            opml.dump(opml_file, pretty=True)
+    for i in range(len(titles)):
+        opml.add_rss(
+            title=titles[i], 
+            text=titles[i],
+            xml_url=urls[i]
+        )
+    # The database can be rebuilt from this file, so never leave it half written
+    temp_file = opml_file + ".tmp"
+    opml.dump(temp_file, pretty=True)
+    os.replace(temp_file, opml_file)
 
-def importOPML(db_file, opml_file):
-    with open(opml_file, 'r') as f:
+## Returns a list of (title, url)
+def readOPML(opml_file):
+    with open(opml_file, 'rb') as f:
         contents = f.read()
 
     soup = BeautifulSoup(contents, features='xml')
     items = soup.find_all("outline")
-    for item in items:
-        podcast_url = item.get("xmlUrl")
-        podcast_title = item.get("title")
-        newPodcastSourceDB(db_file, podcast_title, podcast_url) 
+    # Outlines without a url are folders
+    return [(item.get("title") or item.get("text") or item["xmlUrl"], item["xmlUrl"]) for item in items if item.get("xmlUrl")]
+
+def importOPML(db_file, opml_file):
+    for podcast_title, podcast_url in readOPML(opml_file):
+        newPodcastSourceDB(db_file, podcast_title, podcast_url)

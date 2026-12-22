@@ -5,11 +5,11 @@ COPY requirements.txt /app/requirements.txt
 
 RUN cd /app && \
     pip install -r requirements.txt && \
-    mkdir -p /app/data && \
-    apk add ffmpeg
+    mkdir -p /app/data
 
 WORKDIR /app
 
 EXPOSE 8000
 
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "--worker-class", "gevent", "--log-level", "info", "wsgi:app"]
+# Keep this at 1 worker: each worker runs its own hourly download scheduler
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--worker-class", "gevent", "--log-level", "info", "wsgi:app"]

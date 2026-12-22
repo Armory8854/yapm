@@ -6,6 +6,5 @@ schedule
 beautifulsoup4
 gevent
 pyopml
-pydub
 python-podcastindex
 python-dateutil
