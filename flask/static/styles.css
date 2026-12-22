@@ -351,3 +351,46 @@ body {
         width: 100%;
     }
 } 
+
+
+/* Login CSS */
+.inline-form {
+    display: inline;
+}
+
+.logout-button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: lightgray;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.logout-button:hover {
+    text-decoration: underline;
+}
+
+.login-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 300px;
+    max-width: 100%;
+    margin: auto;
+}
+
+.login-form input {
+    padding: 8px;
+    font-size: 16px;
+}
+
+.login-error {
+    margin: 0;
+    color: salmon;
+}
+
+.notice {
+    text-align: center;
+}

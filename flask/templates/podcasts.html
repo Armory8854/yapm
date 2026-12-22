@@ -54,14 +54,15 @@
 		var songs = [
 	 	   {% for podcast in podcasts %}
 	  	    {
-				"name": "{{ podcast[2] }}",
-				"artist": "{{ podcast[0] }}",
-				"album": "{{ podcast[0] }}",
-				"url": "{{ podcast[8] }}",
-				"cover_art_url": "{{ podcast[4] }}",
-				"date": "{{ podcast[3] }}",
-				"description": "{{ podcast[5] }}",
-				"played": "{{ podcast[9] }}"
+				"id": {{ podcast[12]|tojson }},
+				"name": {{ podcast[2]|tojson }},
+				"artist": {{ podcast[0]|tojson }},
+				"album": {{ podcast[0]|tojson }},
+				"url": {{ podcast[8]|urlencode|tojson }},
+				"cover_art_url": {{ podcast[4]|urlencode|tojson }},
+				"date": {{ podcast[3]|tojson }},
+				"description": {{ podcast[5]|tojson }},
+				"played": {{ podcast[9]|tojson }}
 	    	}{% if not loop.last %},{% endif %}
 	    	{% endfor %}
 		];

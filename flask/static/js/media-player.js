@@ -7,7 +7,6 @@ var pausedPosition = 0;
 var songList = document.getElementById('song-list');
 var urlParams = new URLSearchParams(window.location.search);
 var podcast = urlParams.get('podcast');
-var podcast = podcast.replace('%20',' ');
 var speedSelect = document.getElementById('speed-select');
 var podcastDescription = document.getElementById('description-full-text')
 var progress = document.getElementById('progress-bar')
@@ -18,17 +17,26 @@ var episodeChapters = ""
 // Add event listeners here, mainly for seek bar
 progressBarContainer.addEventListener('click', seekBar);
 
+// Go back to the login page if the session has ended
+async function apiFetch(url, options) {
+  const response = await fetch(url, options);
+  if (response.status === 401) {
+    window.location.href = '/login';
+  }
+  return response;
+}
+
 function changePlaybackSpeed(speed) {
   player.rate(speed);
 };
 
-function episodePlayedDB(episode_title) {
+function episodePlayedDB(episode_id) {
   var postData = {
-    episode_title: episode_title,
+    episode_id: episode_id,
     episode_played: 1
   };
   var jsonData = JSON.stringify(postData);
-  fetch('/episode-played', {
+  apiFetch('/episode-played', {
     method: 'POST',
     headers: {
       'Content-Type':'application/json'
@@ -133,12 +141,9 @@ function updateMetadata() {
   var currentSongData = filteredSongs[currentSong];
   var currentSongName = currentSongData.name;
   var currentSongImage = currentSongData.cover_art_url;
-  const parser = new DOMParser();
-  const episodeDescription = parser.parseFromString(currentSongData.description, 'text/html');
-  
   document.getElementById('song-title').textContent = currentSongName;
   document.getElementById('song-image').src = currentSongImage;
-  podcastDescription.innerHTML = episodeDescription.body.innerText;
+  podcastDescription.innerHTML = currentSongData.description;
   return currentSongName, currentSongImage
 };
 
@@ -193,10 +198,10 @@ async function playCurrentSong(playbackPosition) {
         pausedPosition = player.seek();
         clearInterval(intervalId) 
       },
-      onend: function(episode_title) {
+      onend: function() {
         var currentSongData = filteredSongs[currentSong];
-        var episode_title = document.getElementById('song-title').textContent = currentSongData.name;
-        episodePlayedDB(episode_title)
+        document.getElementById('song-title').textContent = currentSongData.name;
+        episodePlayedDB(currentSongData.id)
       }
     }
   )
@@ -296,15 +301,15 @@ function timeSpan() {
 }
 
 function storeTime() {
-  var episode_title = filteredSongs[currentSong].name
+  var episode_id = filteredSongs[currentSong].id
   var currentTimeStore = player.seek()
   var postData = {
-    episode_title: episode_title,
+    episode_id: episode_id,
     current_time: currentTimeStore 
   }
   var jsonData = JSON.stringify(postData);
   if (player.playing) {
-    fetch('/current-time', {
+    apiFetch('/current-time', {
       method: 'POST',
       headers: {
         'Content-Type':'application/json'
@@ -317,10 +322,10 @@ function storeTime() {
 }
 
 async function getCurrentTimeDB() {
-  var episode_title = filteredSongs[currentSong].name
-  var url = '/current-time?episode_title=' + encodeURIComponent(episode_title);
+  var episode_id = filteredSongs[currentSong].id
+  var url = '/current-time?episode_id=' + episode_id;
   try {
-    const response = await fetch(url, {
+    const response = await apiFetch(url, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json'
@@ -335,10 +340,10 @@ async function getCurrentTimeDB() {
   }
 }
 async function getEpisodeChapters() {
-  var episode_title = filteredSongs[currentSong].name
-  var url = '/episode-metadata?query=chapters&episode-title=' + encodeURIComponent(episode_title);
+  var episode_id = filteredSongs[currentSong].id
+  var url = '/episode-metadata?query=chapters&episode_id=' + episode_id;
   try {
-    const response = await fetch(url, {
+    const response = await apiFetch(url, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json'
@@ -379,10 +384,10 @@ function previousChapterSkip() {
 function chapterSpanFunction() {
   chapterSpan = document.getElementById("chapter-name")
   if (episodeChapters.length > 0) {
-    chapterSpan.innerHTML = "Chapter " + currentChapterIndex + ": " + episodeChapters[currentChapterIndex]['title']
+    chapterSpan.textContent = "Chapter " + currentChapterIndex + ": " + episodeChapters[currentChapterIndex]['title']
     requestAnimationFrame(chapterSpanFunction)
   } else {
-    chapterSpan.innerHTML = "No Chapters Available"   
+    chapterSpan.textContent = "No Chapters Available"   
     requestAnimationFrame(chapterSpanFunction)
   }
 }
@@ -394,7 +399,7 @@ function updateChapter(skipSeconds) {
     for (var i = 0; i < chaptersLength; i++) {
       if (skipSeconds >= episodeChapters[i]['startTime']) {
         currentChapterIndex = i;
-        chapterSpan.innerHTML = "Chapter " + currentChapterIndex + ": " + episodeChapters[i]['title']
+        chapterSpan.textContent = "Chapter " + currentChapterIndex + ": " + episodeChapters[i]['title']
       } else {
         break
       }

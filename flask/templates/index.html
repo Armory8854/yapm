@@ -2,7 +2,10 @@
 <html lang="en">
     <body>
       {% include "header.html" %}
-      <button class="button-style" onClick="location.href='/download-new'">Download New Podcasts</button>
+      {% for message in get_flashed_messages() %}
+      <p class="notice" role="status">{{ message }}</p>
+      {% endfor %}
+      <form class="inline-form" method="POST" action="/download-new"><button class="button-style">Download New Podcasts</button></form>
       <button class="button-style" onClick="openDialog()">Add New Podcasts</button>
 	  <button class="button-style" onClick="openRemove()">Remove Podcasts</button>
 	  <button class="button-style" onClick="location.href='/opml-export'">OPML Export</button>
@@ -39,7 +42,7 @@
 	{% for podcast in meta_dict %}
 	<div class="home-grid-item">
 	  <img class="podcast-image" src="{{ podcast.image }}">
-	  <p class="podcast-title"><a href="podcasts?podcast={{ podcast.title }}">{{ podcast.title }}</a></p>
+	  <p class="podcast-title"><a href="podcasts?podcast={{ podcast.title|urlencode }}">{{ podcast.title }}</a></p>
 	</div>
 	{% endfor %}
       </div>

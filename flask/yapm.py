@@ -1,23 +1,43 @@
+import threading
 import time
+import traceback
+import nh3
 import schedule
 from flask import Flask, render_template, request, url_for, flash, redirect, send_file, request, jsonify
+from bin.auth import initAuth
 from bin.new_podcast_download import downloadNewFunction
 from bin.new_podcast_source import newPodcastSource
 from bin.db import initDB, gatherSettings, updateDB, gatherDownloadedPodcasts, removePodcastSource, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import searchForPodcasts
+from bin.restore import syncOPML, restoreFromDisk
 
 def create_app():
     app = Flask(__name__, static_url_path='/static', static_folder = 'static')
 
     db_file = "data/database.db"
     opml_file = "data/subscriptions.opml"
+    auth_file = "data/auth.json"
 
     initDB(db_file)
+    initAuth(app, auth_file)
     initOPML(opml_file)
+    # A new database gets its subscriptions back from the OPML file
+    syncOPML(db_file, opml_file)
+
+    # An error here would otherwise kill the scheduler thread for good
+    def safeDownload(wait=False):
+        try:
+            downloadNewFunction(db_file, wait)
+        except Exception:
+            traceback.print_exc()
+
+    # Lets the page load right away while episodes download
+    def backgroundDownload(wait=False):
+        threading.Thread(target=safeDownload, kwargs={"wait": wait}, daemon=True).start()
 
     def downloadSchedule():
-        schedule.every().hour.do(downloadNewFunction, db_file)
+        schedule.every().hour.do(safeDownload)
 
     @app.route("/")
     def index(name=None):
@@ -48,7 +68,8 @@ def create_app():
 
     @app.route("/podcasts")
     def podcasts(name=None):
-        downloaded_podcasts = gatherDownloadedPodcasts(db_file)
+        # Descriptions are shown as HTML, so strip anything that could run code
+        downloaded_podcasts = [row[:5] + (nh3.clean(row[5] or ""),) + row[6:] for row in gatherDownloadedPodcasts(db_file)]
         css_url = url_for('static', filename='styles.css')
         media_player_url = url_for('static', filename='js/media-player.js')
         podcast_dir = gatherSettings(db_file)['download_dir']
@@ -68,30 +89,31 @@ def create_app():
         updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url)
         return redirect(url_for('settings'))
 
-    @app.route("/download-new")
+    @app.route("/download-new", methods=["POST"])
     def download_new(name=None):
-        downloadNewFunction(db_file)
+        backgroundDownload()
+        flash("Checking for new episodes. They show up under Podcasts once downloaded.")
         return redirect(url_for('index'))
 
     @app.route("/episode-played",methods=['POST'])
     def episode_played(name=None):
         data = request.json.get
-        episode_title = data('episode_title')
-        episodePlayedDB(db_file, episode_title)
+        episode_id = data('episode_id')
+        episodePlayedDB(db_file, episode_id)
         return(podcasts())
 
     @app.route("/current-time", methods=['POST', 'GET'])
     def current_time(name=None):
         if request.method == 'POST':
             data = request.json.get
-            episode_title = data('episode_title')
+            episode_id = data('episode_id')
             current_time_post = data('current_time')
-            print(episode_title, current_time_post)
-            currentTimeDB(db_file, episode_title, current_time_post)
+            print(episode_id, current_time_post)
+            currentTimeDB(db_file, episode_id, current_time_post)
             return jsonify(current_time_post=current_time_post)
         if request.method == 'GET':
-            episode_title = request.args.get('episode_title')
-            current_time_get = getCurrentTimeDB(db_file, episode_title)
+            episode_id = request.args.get('episode_id')
+            current_time_get = getCurrentTimeDB(db_file, episode_id)
             print(current_time_get)
             return jsonify(current_time_get=current_time_get)
 
@@ -101,12 +123,15 @@ def create_app():
     def new_source(name=None):
         new_podcast_source = request.form.get('podcast-rss-entry')
         newPodcastSource(db_file, new_podcast_source)
+        exportToOPML(db_file, opml_file)
+        backgroundDownload(wait=True)
         return redirect(url_for('index'))
 
     @app.route("/remove-source",methods=['POST'])
     def remove_source(name=None):
         remove_podcast_source = request.form.get('podcast-source-removal')
         removePodcastSource(db_file, remove_podcast_source)
+        exportToOPML(db_file, opml_file)
         return redirect(url_for('index'))
 
     # I need to compbine opml export & import
@@ -120,8 +145,12 @@ def create_app():
     @app.route("/opml-import",methods=['POST'])
     def opml_import(name=None):
         uploaded_opml_file = request.files['uploaded_opml_file']
-        uploaded_opml_file.save(opml_file)
-        importOPML(db_file, opml_file)
+        # Keep our own subscriptions file safe in case the upload is broken
+        upload_path = opml_file + ".upload"
+        uploaded_opml_file.save(upload_path)
+        importOPML(db_file, upload_path)
+        exportToOPML(db_file, opml_file)
+        backgroundDownload(wait=True)
         return redirect(url_for('index'))
 
     # Future proofing this for any possible future additions
@@ -129,11 +158,11 @@ def create_app():
     def episode_metadata(name=None):
         if request.method == 'GET':
             metadata_query = request.args.get('query')
-            episode_title = request.args.get('episode-title')
+            episode_id = request.args.get('episode_id')
             chapters = ""
             if metadata_query == 'chapters': 
-                chapters = getChaptersDB(db_file, episode_title)
-        return jsonify(episode_title=episode_title, episode_chapters=chapters)
+                chapters = getChaptersDB(db_file, episode_id)
+        return jsonify(episode_id=episode_id, episode_chapters=chapters)
     ## Hourly Downloads ##
     # Initiate the hourly scheduler here
     downloadSchedule()
@@ -144,8 +173,10 @@ def create_app():
             schedule.run_pending()
             time.sleep(1)
 
+    # Find episodes that are on disk but not in the database
+    threading.Thread(target=restoreFromDisk, args=(db_file,), daemon=True).start()
+
     # Start the scheduler here
-    import threading
     threading.Thread(target=runScheduled).start()
 
     return app

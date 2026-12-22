@@ -1,3 +1,4 @@
+import shutil
 import sqlite3
 import time
 import math
@@ -8,6 +9,26 @@ from .podcast_index import getPodDesc, getPodcastID, getPodV4V, getFundingLink
 import feedparser
 
 sqlite3.enable_callback_tracebacks(True)
+# Different podcasts can share episode titles, so title alone is not unique.
+# Other code reads these columns by position, so only add new ones at the end
+init_episodes_command = """ CREATE TABLE IF NOT EXISTS episodes(
+    podcast_title TEXT,
+    episode_link TEXT,
+    episode_title TEXT,
+    episode_date TEXT,
+    episode_image TEXT,
+    episode_description TEXT,
+    download_dir TEXT,
+    downloaded INTEGER,
+    file_path TEXT,
+    episode_played INT,
+    current_progress INT,
+    episode_chapters BLOB,
+    episode_id INTEGER PRIMARY KEY,
+    UNIQUE(podcast_title, episode_title, episode_date),
+    FOREIGN KEY(podcast_title) REFERENCES podcasts(podcast_title)
+);"""
+
 # General DB Functions, mainly executeDB #
 ## Generic sql query function
 def executeDB(db_file,command,values=None,):
@@ -19,6 +40,26 @@ def executeDB(db_file,command,values=None,):
         cur.execute(command, values)
     con.commit()
     con.close()    
+
+## Upgrades databases from when episode titles had to be unique across all podcasts
+def migrateEpisodes(db_file):
+    con = sqlite3.connect(db_file, isolation_level=None)
+    try:
+        columns = [row[1] for row in con.execute("PRAGMA table_info(episodes);")]
+        if "episode_id" in columns:
+            return
+        print("UPGRADING EPISODES TABLE")
+        shutil.copy2(db_file, db_file + ".bak")
+        names = ", ".join(columns)
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("ALTER TABLE episodes RENAME TO episodes_old")
+        con.execute(init_episodes_command)
+        con.execute(f"INSERT INTO episodes({names}) SELECT {names} FROM episodes_old")
+        con.execute("DROP TABLE episodes_old")
+        con.execute("COMMIT")
+    finally:
+        # Closing without a commit rolls everything back
+        con.close()
 
 ## The init DB for first runs / testing purposes
 def initDB(db_file):
@@ -45,22 +86,6 @@ def initDB(db_file):
             podcast_index_id INTEGER,
             podcast_value_link TEXT,
             UNIQUE(podcast_url)
-        );"""
-        init_episodes_command = """ CREATE TABLE IF NOT EXISTS episodes(
-            podcast_title TEXT,
-            episode_link TEXT,
-            episode_title TEXT,
-            episode_date TEXT,
-            episode_image TEXT,
-            episode_description TEXT,
-            download_dir TEXT,
-            downloaded INTEGER,
-            file_path TEXT,
-            episode_played INT,
-            current_progress INT, 
-            episode_chapters BLOB,
-            UNIQUE(episode_title),
-            FOREIGN KEY(podcast_title) REFERENCES podcasts(podcast_title)
         );"""
         init_settings_command = """ CREATE TABLE IF NOT EXISTS settings(
             max_downloads INT,
@@ -90,6 +115,7 @@ def initDB(db_file):
         executeDB(db_file, default_settings_command)
     else:
         print("DB ALREADY EXISTS")
+        migrateEpisodes(db_file)
 
 # New Podcast functions #
 ## Inserts new *EPISODES* into the PODCAST table
@@ -110,32 +136,66 @@ def downloadSearch(db_file):
     return new_episodes
 
 ## Updates a podcast as downloaded
-def podcastDownloaded(db_file, episode_title, download_dir):
-    episode_title=str(episode_title)
+def podcastDownloaded(db_file, episode_id, file_path):
     con = sqlite3.connect(db_file)
     cur = con.cursor()
-    command_downloaded = "UPDATE episodes SET downloaded=1 WHERE episode_title=?"
-    command_directory = "UPDATE episodes SET download_dir=? WHERE episode_title=?"
-    cur.execute(command_downloaded, (episode_title,))
-    cur.execute(command_directory, (download_dir, episode_title,))
+    command = "UPDATE episodes SET downloaded=1, file_path=? WHERE episode_id=?"
+    cur.execute(command, (file_path, episode_id))
+    # Replaces an entry that was restored from only the file name
+    cur.execute("DELETE FROM episodes WHERE file_path=? AND episode_link='' AND episode_id!=?", (file_path, episode_id))
     con.commit()
     con.close()
     
-## New podcast source
-def newPodcastSourceDB(db_file, podcast_title, new_podcast_source):
+## Adds an episode that is already on disk, or marks it as downloaded if it was still waiting.
+## Returns False if the episode already has a file
+def insertDownloadedEpisode(db_file, podcast_title, episode_link, episode_title, episode_date, episode_image, episode_description, file_path, episode_chapters):
     con = sqlite3.connect(db_file)
-    cur = con.cursor() 
-    podcast_image_url = feedparser.parse(new_podcast_source).feed.image['href']
-    podcast_image = imageDownload(podcast_title, podcast_image_url)
-    podcast_index_id = getPodcastID(podcast_title)
-    podcast_description = getPodDesc(podcast_title)
-    podcast_funding_link = getFundingLink(podcast_index_id)
-    getPodV4V(db_file, podcast_title, podcast_index_id)
-    command = "INSERT OR IGNORE INTO podcasts(podcast_title, podcast_url, podcast_image, podcast_description, podcast_index_id, podcast_value_link) VALUES (?, ?, ?, ?, ?, ?)"
-    values = [ podcast_title, new_podcast_source, podcast_image, podcast_description, podcast_index_id, podcast_funding_link ]
-    cur.execute(command, (values))
+    cur = con.cursor()
+    command = """INSERT INTO episodes(podcast_title, episode_link, episode_title, episode_date, episode_image, episode_description, file_path, episode_played, downloaded, current_progress, episode_chapters)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, 0, ?)
+        ON CONFLICT(podcast_title, episode_title, episode_date)
+        DO UPDATE SET downloaded=1, file_path=excluded.file_path WHERE downloaded=0"""
+    cur.execute(command, (podcast_title, episode_link, episode_title, episode_date, episode_image, str(episode_description).replace("\n","-"), file_path, episode_chapters))
+    inserted = cur.rowcount == 1
     con.commit()
     con.close()
+    return inserted
+
+## File paths of every downloaded episode
+def gatherEpisodePaths(db_file):
+    return {row[8] for row in gatherDownloadedPodcasts(db_file)}
+
+## New podcast source
+def insertPodcast(db_file, podcast_title, podcast_url):
+    command = "INSERT OR IGNORE INTO podcasts(podcast_title, podcast_url, podcast_image) VALUES (?, ?, ?)"
+    executeDB(db_file, command, (podcast_title, podcast_url, "static/image/" + podcast_title + ".jpg"))
+
+def newPodcastSourceDB(db_file, podcast_title, new_podcast_source):
+    insertPodcast(db_file, podcast_title, new_podcast_source)
+    updatePodcastMetadata(db_file, podcast_title, new_podcast_source)
+
+## Cover art and Podcast Index info are nice to have, so a failure here must not lose the subscription
+def updatePodcastMetadata(db_file, podcast_title, podcast_url):
+    try:
+        imageDownload(podcast_title, feedparser.parse(podcast_url).feed.image['href'])
+    except Exception as e:
+        print(f"Could not get cover art for {podcast_title}: {e!r}")
+    try:
+        podcast_index_id = getPodcastID(podcast_title)
+        podcast_description = getPodDesc(podcast_title)
+        podcast_funding_link = getFundingLink(podcast_index_id)
+        getPodV4V(db_file, podcast_title, podcast_index_id)
+        command = "UPDATE podcasts SET podcast_description=?, podcast_index_id=?, podcast_value_link=? WHERE podcast_url=?"
+        executeDB(db_file, command, (podcast_description, podcast_index_id, podcast_funding_link, podcast_url))
+    except Exception as e:
+        print(f"Could not get Podcast Index info for {podcast_title}: {e!r}")
+
+## Podcasts restored from OPML, or added while the network was down
+def podcastsMissingMetadata(db_file):
+    con = sqlite3.connect(db_file)
+    rows = con.execute("SELECT podcast_title, podcast_url, podcast_image, podcast_index_id FROM podcasts;").fetchall()
+    con.close()
+    return [(row[0], row[1]) for row in rows if row[3] is None or not Path(row[2]).exists()]
 
 ## Gather podcast source info from the DB
 def gatherPodcastSources(db_file):
@@ -158,32 +218,29 @@ def gatherDownloadedPodcasts(db_file):
     return downloaded_podcasts
 
 ## Javascript DB Functions 
-def episodePlayedDB(db_file, episode_title):
-    # Just make sure the title is read as a string, just in case!
-    episode_title = str(episode_title)
+def episodePlayedDB(db_file, episode_id):
     con = sqlite3.connect(db_file)
     cur = con.cursor()
-    command = "UPDATE episodes SET episode_played=? WHERE episode_title=?"
-    cur.execute(command, (1, episode_title))
+    command = "UPDATE episodes SET episode_played=? WHERE episode_id=?"
+    cur.execute(command, (1, episode_id))
     con.commit()
     con.close()
 
-def currentTimeDB(db_file, episode_title, current_time_post):
-    episode_title = str(episode_title)
+def currentTimeDB(db_file, episode_id, current_time_post):
     current_time_post = int(current_time_post) 
     print(f"Current Time: {current_time_post}")
     con = sqlite3.connect(db_file)
     cur = con.cursor()
-    command = "UPDATE episodes SET current_progress=? WHERE episode_title=?"
-    cur.execute(command, (current_time_post, episode_title))
+    command = "UPDATE episodes SET current_progress=? WHERE episode_id=?"
+    cur.execute(command, (current_time_post, episode_id))
     con.commit()
     con.close()
 
-def getCurrentTimeDB(db_file, episode_title):
+def getCurrentTimeDB(db_file, episode_id):
     con = sqlite3.connect(db_file)
     cur = con.cursor()
-    command = "SELECT current_progress FROM episodes WHERE episode_title=?"
-    cur.execute(command, (episode_title,))
+    command = "SELECT current_progress FROM episodes WHERE episode_id=?"
+    cur.execute(command, (episode_id,))
     result = cur.fetchone()
     print(result)
     current_time_get = result[0]
@@ -191,11 +248,11 @@ def getCurrentTimeDB(db_file, episode_title):
     con.close()
     return current_time_get
 
-def getChaptersDB(db_file, episode_title):
+def getChaptersDB(db_file, episode_id):
     con = sqlite3.connect(db_file)
     cur = con.cursor()
-    command = "SELECT episode_chapters FROM episodes WHERE episode_title=?"
-    cur.execute(command, (episode_title,))
+    command = "SELECT episode_chapters FROM episodes WHERE episode_id=?"
+    cur.execute(command, (episode_id,))
     result = cur.fetchone()
     result = result[0]
     print(result)

@@ -7,8 +7,7 @@ This project started out as a way for me to learn how to make a python applicati
 1. Add podcasts to a database
     - Gather value information (Subscriptions, Lightning Payments mainly) to contribute to the podcasters
 2. Download X episodes of said podcast, if not all episodes.
-3. Convert the downloaded file to .opus
-    - I prefer the file format for multiple reasons that I can explain if anyone cares.
+3. Keep the file in its original format, no conversion needed.
 4. Use a web based player to consume the podcasts.
     - The player will feature links to subscribe to the podcast, or send a Lightning Payment.
         + More than likely the Lightning payments will just utilize alby. I want to make this as frictionless as possible for me, and anyone else who decides to use the project.
@@ -32,6 +31,20 @@ Then, run it.
 $ bash podman.sh --start
 ```
 
+Everything is stored in the `yapm` folder in your home folder. To use another drive, change `YAPM_PATH` at the top of the script.
+
+### Windows
+With podman installed, use the PowerShell script instead. It has the same options:
+
+```
+> .\podman.ps1 -Build -Start
+```
+
+Everything is stored in the `yapm` folder in your user folder. If `localhost` does not load, use http://127.0.0.1:8000.
+
+### Rebuilding
+YAPM keeps `data/subscriptions.opml` up to date as you add and remove podcasts. If the database is missing on startup, YAPM restores your subscriptions from that file and finds the episodes you already have in the `podcasts` folder. Settings, playback positions and played markers are only in the database, so those start over.
+
 ## Virtual Environment
 Follow typical python virtual environment creation steps
 
@@ -46,11 +59,18 @@ Once in your virtual environment, start the app like so:
 
 ```
 $ cd flask
-$ gunicorn --bind "0.0.0.0:8000 \
-  --workers 2 \
+$ gunicorn --bind "0.0.0.0:8000" \
+  --workers 1 \
   --worker-class gevent \
   --log-level info wsgi:app
 ```
+
+# Login
+The first time you open YAPM it asks you to create a username and password. Do this right after starting it, because whoever gets there first creates the login. Logins last 30 days.
+
+Forgot your password? Stop YAPM, delete `data/auth.json` and start it again. Your podcasts are not affected.
+
+If you access YAPM over the internet, put it behind a reverse proxy with HTTPS, such as [Caddy](https://caddyserver.com). Without HTTPS or a VPN, your password can be read in transit. The proxy must pass on the original `Host` header, which Caddy does by default.
 
 # Special Thanks
 This program utilizes many different libraries, and I wanted to give them a special mention here. Without them, this project would have taken a lot longer to get where it is today:
