@@ -7,6 +7,8 @@ from .ntfy import ntfyMessage, ntfyDownloadFinished, ntfyDownloadFailed
 
 # Stops the hourly job and the download button from running at the same time
 download_lock = threading.Lock()
+# Held by the one run that is waiting for its turn
+waiting_lock = threading.Lock()
 
 def newPodcastDLDB(db_file, settings_dict, urls):
     download_all = settings_dict['download_all']
@@ -38,10 +40,17 @@ def newPodcastDownload(new_podcast, download_dir):
     file_path = episodeDownload(podcast_dir, episode_title, episode_link, episode_date)
     return podcast_title, episode_title, file_path
 
-def downloadNewFunction(db_file):
+## With wait=True, this runs after the current downloads instead of being skipped
+def downloadNewFunction(db_file, wait=False):
     if not download_lock.acquire(blocking=False):
-        print("Downloads are already running, skipping")
-        return
+        # A run that is already waiting will pick up every podcast added until it starts
+        if not wait or not waiting_lock.acquire(blocking=False):
+            print("Downloads are already running, skipping")
+            return
+        try:
+            download_lock.acquire()
+        finally:
+            waiting_lock.release()
     try:
         print("Attempting new downloads...")
         start_time = time.time()

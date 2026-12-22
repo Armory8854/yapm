@@ -26,14 +26,18 @@ def create_app():
     syncOPML(db_file, opml_file)
 
     # An error here would otherwise kill the scheduler thread for good
-    def hourlyDownload():
+    def safeDownload(wait=False):
         try:
-            downloadNewFunction(db_file)
+            downloadNewFunction(db_file, wait)
         except Exception:
             traceback.print_exc()
 
+    # Lets the page load right away while a new podcast downloads
+    def backgroundDownload():
+        threading.Thread(target=safeDownload, kwargs={"wait": True}, daemon=True).start()
+
     def downloadSchedule():
-        schedule.every().hour.do(hourlyDownload)
+        schedule.every().hour.do(safeDownload)
 
     @app.route("/")
     def index(name=None):
@@ -119,6 +123,7 @@ def create_app():
         new_podcast_source = request.form.get('podcast-rss-entry')
         newPodcastSource(db_file, new_podcast_source)
         exportToOPML(db_file, opml_file)
+        backgroundDownload()
         return redirect(url_for('index'))
 
     @app.route("/remove-source",methods=['POST'])
@@ -144,6 +149,7 @@ def create_app():
         uploaded_opml_file.save(upload_path)
         importOPML(db_file, upload_path)
         exportToOPML(db_file, opml_file)
+        backgroundDownload()
         return redirect(url_for('index'))
 
     # Future proofing this for any possible future additions
