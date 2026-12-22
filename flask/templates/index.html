@@ -2,7 +2,7 @@
 <html lang="en">
     <body>
       {% include "header.html" %}
-      <button class="button-style" onClick="location.href='/download-new'">Download New Podcasts</button>
+      <form class="inline-form" method="POST" action="/download-new"><button class="button-style">Download New Podcasts</button></form>
       <button class="button-style" onClick="openDialog()">Add New Podcasts</button>
 	  <button class="button-style" onClick="openRemove()">Remove Podcasts</button>
 	  <button class="button-style" onClick="location.href='/opml-export'">OPML Export</button>

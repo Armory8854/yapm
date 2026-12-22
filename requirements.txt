@@ -1,6 +1,7 @@
 feedparser
 requests
 flask
+nh3
 gunicorn
 schedule
 beautifulsoup4

@@ -1,8 +1,10 @@
 import threading
 import time
 import traceback
+import nh3
 import schedule
 from flask import Flask, render_template, request, url_for, flash, redirect, send_file, request, jsonify
+from bin.auth import initAuth
 from bin.new_podcast_download import downloadNewFunction
 from bin.new_podcast_source import newPodcastSource
 from bin.db import initDB, gatherSettings, updateDB, gatherDownloadedPodcasts, removePodcastSource, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB
@@ -15,8 +17,10 @@ def create_app():
 
     db_file = "data/database.db"
     opml_file = "data/subscriptions.opml"
+    auth_file = "data/auth.json"
 
     initDB(db_file)
+    initAuth(app, auth_file)
     initOPML(opml_file)
     # A new database gets its subscriptions back from the OPML file
     syncOPML(db_file, opml_file)
@@ -60,7 +64,8 @@ def create_app():
 
     @app.route("/podcasts")
     def podcasts(name=None):
-        downloaded_podcasts = gatherDownloadedPodcasts(db_file)
+        # Descriptions are shown as HTML, so strip anything that could run code
+        downloaded_podcasts = [row[:5] + (nh3.clean(row[5] or ""),) + row[6:] for row in gatherDownloadedPodcasts(db_file)]
         css_url = url_for('static', filename='styles.css')
         media_player_url = url_for('static', filename='js/media-player.js')
         podcast_dir = gatherSettings(db_file)['download_dir']
@@ -80,7 +85,7 @@ def create_app():
         updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url)
         return redirect(url_for('settings'))
 
-    @app.route("/download-new")
+    @app.route("/download-new", methods=["POST"])
     def download_new(name=None):
         downloadNewFunction(db_file)
         return redirect(url_for('index'))

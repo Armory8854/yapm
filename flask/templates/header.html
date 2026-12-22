@@ -10,10 +10,13 @@
 </head>
 <div class="header-bar">
   <h1 class="title">YAPM</h1>
+  {% if session.get("logged_in") %}
   <ul class="header-menu">
     <li class="header-item"><a href="/">Home</a></li>
     <li class="header-item"><a href="podcasts?podcast=">Podcasts</a></li>
     <li class="header-item"><a href="settings">Settings</a></li>
     <li class="header-item"><a href="search">Search</a></li>
+    <li class="header-item"><form method="POST" action="/logout"><button class="logout-button">Log out</button></form></li>
   </ul>
+  {% endif %}
 </div>

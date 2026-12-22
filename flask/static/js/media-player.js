@@ -17,6 +17,15 @@ var episodeChapters = ""
 // Add event listeners here, mainly for seek bar
 progressBarContainer.addEventListener('click', seekBar);
 
+// Go back to the login page if the session has ended
+async function apiFetch(url, options) {
+  const response = await fetch(url, options);
+  if (response.status === 401) {
+    window.location.href = '/login';
+  }
+  return response;
+}
+
 function changePlaybackSpeed(speed) {
   player.rate(speed);
 };
@@ -27,7 +36,7 @@ function episodePlayedDB(episode_id) {
     episode_played: 1
   };
   var jsonData = JSON.stringify(postData);
-  fetch('/episode-played', {
+  apiFetch('/episode-played', {
     method: 'POST',
     headers: {
       'Content-Type':'application/json'
@@ -300,7 +309,7 @@ function storeTime() {
   }
   var jsonData = JSON.stringify(postData);
   if (player.playing) {
-    fetch('/current-time', {
+    apiFetch('/current-time', {
       method: 'POST',
       headers: {
         'Content-Type':'application/json'
@@ -316,7 +325,7 @@ async function getCurrentTimeDB() {
   var episode_id = filteredSongs[currentSong].id
   var url = '/current-time?episode_id=' + episode_id;
   try {
-    const response = await fetch(url, {
+    const response = await apiFetch(url, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json'
@@ -334,7 +343,7 @@ async function getEpisodeChapters() {
   var episode_id = filteredSongs[currentSong].id
   var url = '/episode-metadata?query=chapters&episode_id=' + episode_id;
   try {
-    const response = await fetch(url, {
+    const response = await apiFetch(url, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json'
@@ -375,10 +384,10 @@ function previousChapterSkip() {
 function chapterSpanFunction() {
   chapterSpan = document.getElementById("chapter-name")
   if (episodeChapters.length > 0) {
-    chapterSpan.innerHTML = "Chapter " + currentChapterIndex + ": " + episodeChapters[currentChapterIndex]['title']
+    chapterSpan.textContent = "Chapter " + currentChapterIndex + ": " + episodeChapters[currentChapterIndex]['title']
     requestAnimationFrame(chapterSpanFunction)
   } else {
-    chapterSpan.innerHTML = "No Chapters Available"   
+    chapterSpan.textContent = "No Chapters Available"   
     requestAnimationFrame(chapterSpanFunction)
   }
 }
@@ -390,7 +399,7 @@ function updateChapter(skipSeconds) {
     for (var i = 0; i < chaptersLength; i++) {
       if (skipSeconds >= episodeChapters[i]['startTime']) {
         currentChapterIndex = i;
-        chapterSpan.innerHTML = "Chapter " + currentChapterIndex + ": " + episodeChapters[i]['title']
+        chapterSpan.textContent = "Chapter " + currentChapterIndex + ": " + episodeChapters[i]['title']
       } else {
         break
       }

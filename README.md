@@ -63,6 +63,13 @@ $ gunicorn --bind "0.0.0.0:8000" \
   --log-level info wsgi:app
 ```
 
+# Login
+The first time you open YAPM it asks you to create a username and password. Do this right after starting it, because whoever gets there first creates the login. Logins last 30 days.
+
+Forgot your password? Stop YAPM, delete `data/auth.json` and start it again. Your podcasts are not affected.
+
+If you access YAPM over the internet, put it behind a reverse proxy with HTTPS, such as [Caddy](https://caddyserver.com). Without HTTPS or a VPN, your password can be read in transit. The proxy must pass on the original `Host` header, which Caddy does by default.
+
 # Special Thanks
 This program utilizes many different libraries, and I wanted to give them a special mention here. Without them, this project would have taken a lot longer to get where it is today:
 
