@@ -32,9 +32,9 @@ def create_app():
         except Exception:
             traceback.print_exc()
 
-    # Lets the page load right away while a new podcast downloads
-    def backgroundDownload():
-        threading.Thread(target=safeDownload, kwargs={"wait": True}, daemon=True).start()
+    # Lets the page load right away while episodes download
+    def backgroundDownload(wait=False):
+        threading.Thread(target=safeDownload, kwargs={"wait": wait}, daemon=True).start()
 
     def downloadSchedule():
         schedule.every().hour.do(safeDownload)
@@ -91,7 +91,8 @@ def create_app():
 
     @app.route("/download-new", methods=["POST"])
     def download_new(name=None):
-        downloadNewFunction(db_file)
+        backgroundDownload()
+        flash("Checking for new episodes. They show up under Podcasts once downloaded.")
         return redirect(url_for('index'))
 
     @app.route("/episode-played",methods=['POST'])
@@ -123,7 +124,7 @@ def create_app():
         new_podcast_source = request.form.get('podcast-rss-entry')
         newPodcastSource(db_file, new_podcast_source)
         exportToOPML(db_file, opml_file)
-        backgroundDownload()
+        backgroundDownload(wait=True)
         return redirect(url_for('index'))
 
     @app.route("/remove-source",methods=['POST'])
@@ -149,7 +150,7 @@ def create_app():
         uploaded_opml_file.save(upload_path)
         importOPML(db_file, upload_path)
         exportToOPML(db_file, opml_file)
-        backgroundDownload()
+        backgroundDownload(wait=True)
         return redirect(url_for('index'))
 
     # Future proofing this for any possible future additions

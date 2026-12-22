@@ -390,3 +390,7 @@ body {
     margin: 0;
     color: salmon;
 }
+
+.notice {
+    text-align: center;
+}
