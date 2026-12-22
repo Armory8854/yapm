@@ -31,8 +31,10 @@ Then, run it.
 $ bash podman.sh --start
 ```
 
+Everything is stored in the `yapm` folder in your home folder. To use another drive, change `YAPM_PATH` at the top of the script.
+
 ### Windows
-With podman installed, use the PowerShell script instead:
+With podman installed, use the PowerShell script instead. It has the same options:
 
 ```
 > .\podman.ps1 -Build -Start

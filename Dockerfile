@@ -4,7 +4,7 @@ COPY flask/ /app
 COPY requirements.txt /app/requirements.txt
 
 RUN cd /app && \
-    pip install -r requirements.txt && \
+    pip install --prefer-binary -r requirements.txt && \
     mkdir -p /app/data
 
 WORKDIR /app

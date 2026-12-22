@@ -1,4 +1,4 @@
-# Podman management script for YAPM on Windows (see podman.sh for Linux)
+# Podman management script for YAPM on Windows. Keep it matching podman.sh (Linux)
 param(
     [switch]$Start,
     [switch]$Build,
@@ -16,7 +16,7 @@ $YapmName = "podman_yapm"
 $YapmImage = "localhost/yapm:latest"
 # Everything YAPM saves is in this folder. Change it to move to another drive
 $YapmPath = "$HOME\yapm"
-$DataPath = "$YapmPath\data"         # database and subscriptions.opml
+$DataPath = "$YapmPath\data"         # database, login and subscriptions.opml
 $PodcastPath = "$YapmPath\podcasts"  # episodes
 $ImagePath = "$YapmPath\image"       # cover art
 
