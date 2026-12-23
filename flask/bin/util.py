@@ -1,3 +1,6 @@
+# Some podcast hosts block the default name of Python's requests
+REQUEST_HEADERS = {"User-Agent": "YAPM - Yet Another Podcast Manager"}
+
 # This is god awful and should be regex. No way this is acceptable.
 def sanitizeNames(episode_title):
     chars_to_dash = ["/"," ","&"]

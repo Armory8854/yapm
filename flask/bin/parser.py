@@ -1,13 +1,14 @@
 from datetime import datetime
 import dateutil.parser
 from bs4 import BeautifulSoup
-import feedparser
 import json
 import os
 import requests
 from opml import OpmlDocument
 from pathlib import Path
 from .db import gatherPodcastSources, newPodcastSourceDB
+from .feed import readFeed
+from .util import REQUEST_HEADERS
 
 def jsonPrettyPrint(data):
     json_object = data
@@ -34,7 +35,7 @@ def maxDownloadsCheck(feed_len, max_downloads):
     return max_downloads
 
 def urlPagination(url, max_downloads, page_number=1):
-    d = feedparser.parse(url)
+    d = readFeed(url, None if max_downloads == "all" else max_downloads * page_number)
     feed_len = len(d['entries'])
     max_downloads = maxDownloadsCheck(feed_len, max_downloads)
     page_size = max_downloads
@@ -65,7 +66,7 @@ def dictCreation(entry, iteration):
     # Podcasts have chapters you know! but only sometimes :(
     try:
         episode_chapters_url = entry['podcast_chapters']['url']
-        episode_chapters_response = requests.get(episode_chapters_url, timeout=10)
+        episode_chapters_response = requests.get(episode_chapters_url, headers=REQUEST_HEADERS, timeout=10)
         try:
             episode_chapters_json = episode_chapters_response.json()['chapters']
             episode_chapters = bytes(json.dumps(episode_chapters_json),'utf-8')

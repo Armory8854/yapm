@@ -5,8 +5,8 @@ import math
 import json
 from pathlib import Path
 from .downloader import imageDownload
+from .feed import readFeed
 from .podcast_index import getPodDesc, getPodcastID, getPodV4V, getFundingLink
-import feedparser
 
 sqlite3.enable_callback_tracebacks(True)
 # Different podcasts can share episode titles, so title alone is not unique.
@@ -177,7 +177,7 @@ def newPodcastSourceDB(db_file, podcast_title, new_podcast_source):
 ## Cover art and Podcast Index info are nice to have, so a failure here must not lose the subscription
 def updatePodcastMetadata(db_file, podcast_title, podcast_url):
     try:
-        imageDownload(podcast_title, feedparser.parse(podcast_url).feed.image['href'])
+        imageDownload(podcast_title, readFeed(podcast_url, 0).feed.image['href'])
     except Exception as e:
         print(f"Could not get cover art for {podcast_title}: {e!r}")
     try:
