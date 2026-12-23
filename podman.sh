@@ -49,7 +49,7 @@ build_yapm() {
 
 start_yapm() {
     mkdir -p "$DATA_PATH" "$PODCAST_PATH" "$IMAGE_PATH" || fail "create $YAPM_PATH"
-    podman run --replace --detach --restart on-failure --name "$YAPM_NAME" \
+    podman run --replace --detach --restart always --name "$YAPM_NAME" \
         -p "$YAPM_PORT:8000" \
         --volume "$DATA_PATH:/app/data" \
         --volume "$PODCAST_PATH:/app/static/podcasts" \
@@ -61,7 +61,7 @@ start_yapm() {
 
 start_ntfy() {
     mkdir -p "$NTFY_PATH/data" || fail "create $NTFY_PATH"
-    podman run --replace --detach --restart on-failure --name "$NTFY_NAME" \
+    podman run --replace --detach --restart always --name "$NTFY_NAME" \
         -p "$NTFY_PORT:80" \
         --volume "$NTFY_PATH/data:/var/cache/ntfy" \
         "$NTFY_IMAGE" serve || fail "start ntfy"

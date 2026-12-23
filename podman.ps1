@@ -59,7 +59,7 @@ function Build-Yapm {
 
 function Start-Yapm {
     New-Item -ItemType Directory -Force $DataPath, $PodcastPath, $ImagePath | Out-Null
-    podman run --replace --detach --restart on-failure --name $YapmName `
+    podman run --replace --detach --restart always --name $YapmName `
         -p "${YapmPort}:8000" `
         --volume "${DataPath}:/app/data" `
         --volume "${PodcastPath}:/app/static/podcasts" `
@@ -72,7 +72,7 @@ function Start-Yapm {
 
 function Start-Ntfy {
     New-Item -ItemType Directory -Force "$NtfyPath\data" | Out-Null
-    podman run --replace --detach --restart on-failure --name $NtfyName `
+    podman run --replace --detach --restart always --name $NtfyName `
         -p "${NtfyPort}:80" `
         --volume "$NtfyPath\data:/var/cache/ntfy" `
         $NtfyImage serve
