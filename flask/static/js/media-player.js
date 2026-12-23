@@ -106,6 +106,7 @@ async function loadEpisode(index, autoplay) {
     audio.currentTime = start;
     ready = true;
     showProgress();
+    showLockScreenPosition();
     if (playWhenReady) play();
   } catch (error) {
     if (current !== index) return;
@@ -199,6 +200,17 @@ function showProgress() {
   byId('chapter-name').textContent = index === -1 ? 'No Chapters Available' : `Chapter ${index}: ${chapters[index].title}`;
 }
 
+// Without this, a lock screen can keep showing where the last episode was
+function showLockScreenPosition() {
+  if (!ready || !('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+  if (!Number.isFinite(audio.duration)) return;
+  navigator.mediaSession.setPositionState({
+    duration: audio.duration,
+    playbackRate: audio.playbackRate,
+    position: Math.min(audio.currentTime, audio.duration)
+  });
+}
+
 function showEpisode(episode) {
   byId('song-title').textContent = episode.name;
   byId('song-image').src = episode.cover_art_url;
@@ -270,6 +282,9 @@ function connectAudio() {
     if (!audio.paused && Math.abs(audio.currentTime - lastSaved) >= SAVE_INTERVAL) savePosition();
   });
   audio.addEventListener('seeked', () => savePosition());
+  for (const name of ['seeked', 'playing', 'pause', 'ratechange', 'durationchange']) {
+    audio.addEventListener(name, showLockScreenPosition);
+  }
   // Reaching the end also counts as a pause, but that is handled by ended
   audio.addEventListener('pause', () => {
     if (!audio.ended) savePosition();
