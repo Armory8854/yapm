@@ -1,21 +1,28 @@
-// Organize vars here - currently very jank and unorgainzed
-var currentSong = 0;
-var isPlaying = false;
-var playbackPosition = 0;
-var currentChapterIndex = 0;
-var pausedPosition = 0;
-var songList = document.getElementById('song-list');
-var urlParams = new URLSearchParams(window.location.search);
-var podcast = urlParams.get('podcast');
-var speedSelect = document.getElementById('speed-select');
-var podcastDescription = document.getElementById('description-full-text')
-var progress = document.getElementById('progress-bar')
-var progressBarContainer = document.getElementById('progress-bar-container')
-var duration = 0;
-var episodeChapters = ""
+// The player page. `songs` is filled in by podcasts.html
+const SAVE_INTERVAL = 10;  // seconds of playback between saves
+const SKIP_SECONDS = 30;
+const SPEED_KEY = 'yapm-speed';
 
-// Add event listeners here, mainly for seek bar
-progressBarContainer.addEventListener('click', seekBar);
+const byId = (id) => document.getElementById(id);
+const podcast = new URLSearchParams(window.location.search).get('podcast');
+const episodes = songs
+  .filter((song) => !podcast || song.artist === podcast)
+  .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+// One audio element is reused for every episode. Phones only let a page keep
+// playing on its own if it is the same element the user started
+const audio = new Audio();
+audio.preload = 'metadata';
+
+let rows = [];
+let current = -1;           // index in episodes
+let chapters = [];
+let ready = false;          // the episode is loaded and at its saved position
+let playWhenReady = false;
+let lastSaved = null;       // whole seconds, as stored in the database
+let pendingSave = Promise.resolve();
+
+// Server //
 
 // Go back to the login page if the session has ended
 async function apiFetch(url, options) {
@@ -23,428 +30,306 @@ async function apiFetch(url, options) {
   if (response.status === 401) {
     window.location.href = '/login';
   }
+  if (!response.ok) {
+    throw new Error(`${url} returned ${response.status}`);
+  }
   return response;
 }
 
-function changePlaybackSpeed(speed) {
-  player.rate(speed);
-};
-
-function episodePlayedDB(episode_id) {
-  var postData = {
-    episode_id: episode_id,
-    episode_played: 1
-  };
-  var jsonData = JSON.stringify(postData);
-  apiFetch('/episode-played', {
+// keepalive lets the request finish even if the page is being closed
+function post(url, data) {
+  return apiFetch(url, {
     method: 'POST',
-    headers: {
-      'Content-Type':'application/json'
-    },
-    body: jsonData
-  });
-};
-
-if (podcast) {
-  filteredSongs = songs.filter(function(song) {
-    return song.artist === podcast;
-  });
-} else {
-  filteredSongs = songs;
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+    keepalive: true
+  }).catch(console.error);
 }
 
-filteredSongs.sort(function(a, b) {
-  return new Date(b.date) - new Date(a.date);
-});
+function savePosition() {
+  // A finished episode starts from the beginning if it is ever played again
+  const seconds = audio.ended ? 0 : audio.currentTime;
+  // Before ready, the position is still 0 and would overwrite the real one
+  if (!ready || Math.floor(seconds) === lastSaved) return;
+  lastSaved = Math.floor(seconds);
+  pendingSave = post('/current-time', { episode_id: episodes[current].id, current_time: seconds });
+}
 
-for (var i = 0; i < filteredSongs.length; i++) {
-  (function(index) {
-    var container = document.createElement('div');
-    var song = filteredSongs[i];
-    var artistElement = document.createElement('p');
-    var titleElement = document.createElement('p');
-    var playedElement = document.createElement('p')
+async function fetchPosition(id) {
+  await pendingSave;
+  const response = await apiFetch(`/current-time?episode_id=${id}`);
+  return (await response.json()).current_time_get || 0;
+}
 
-    artistElement.textContent = song.artist;
-    artistElement.classList.add('artist');
-
-    titleElement.textContent = song.date + ' - ' + song.name;
-    titleElement.classList.add('details');
-
-    playedElement.textContent = song.played;
-    playedElement.classList.add('played')
-
-    container.setAttribute('class', 'song');
-    container.setAttribute('onClick', 'nowPlaying()');
-    container.appendChild(artistElement);
-    container.appendChild(titleElement);
-    container.appendChild(playedElement);
-    container.addEventListener('click', function() {
-      playSong(index);
-      requestAnimationFrame(step);
-      mediaSessionUpdateMeta()
-    });
-  	songList.appendChild(container);
-  })(i);
-};
-
-function checkPlayed(value) {
-  return value.played == "1"
-};
-
-function hidePlayed() {
-  var song_elements = document.getElementsByClassName('song');
-  for (var i = song_elements.length - 1; i >= 0; i--) {
-    var played_element = song_elements[i].querySelector('.played');
-    if (played_element.textContent.includes("1")) {
-      song_elements[i].remove();
-    } else {
-      console.log("Not played")  
-    }
+// An episode without working chapters should still play
+async function fetchChapters(id) {
+  try {
+    const response = await apiFetch(`/episode-metadata?query=chapters&episode_id=${id}`);
+    return (await response.json()).episode_chapters || [];
+  } catch (error) {
+    console.error(error);
+    return [];
   }
-};
-
-function nowPlaying() {
-    var now_playing_div = document.getElementById("now-playing");
-    var click_event = event.currentTarget;
-    if (now_playing_div) {
-    	now_playing_div.removeAttribute('id');
-    };
-    click_event.id = 'now-playing';
-}; 
-var player = new Howl({   
-    src: [filteredSongs[currentSong].url],
-    html5: true,
-    onload: async function() {
-      playbackPosition = await getCurrentTimeDB()
-      episodeChapters = await getEpisodeChapters()
-      console.log(episodeChapters)
-      mediaSessionUpdateMeta()
-      updateChapter(playbackPosition)
-      updateMetadata();
-      timeSpan();
-    },
-    onplay: function() {
-      requestAnimationFrame(step);
-      requestAnimationFrame(chapterSpanFunction)
-      updateChapter(playbackPosition)
-      intervalId = setInterval(storeTime, 1000);
-    },
-    onpause: function() {
-      pausedPosition = player.seek();
-      updateChapter(pausedPosition);
-      clearInterval(intervalId)
-    }
-});
-
-function updateMetadata() {
-  var currentSongData = filteredSongs[currentSong];
-  var currentSongName = currentSongData.name;
-  var currentSongImage = currentSongData.cover_art_url;
-  document.getElementById('song-title').textContent = currentSongName;
-  document.getElementById('song-image').src = currentSongImage;
-  podcastDescription.innerHTML = currentSongData.description;
-  return currentSongName, currentSongImage
-};
-
-
-function playNext() {
-    currentSong++;
-    if (currentSong >= filteredSongs.length) {
-	    currentSong = 0; // Start from the beginning if reached the end
-    };
-    playCurrentSong();
-    player.play()
-};
-
-function playPrevious() {
-  currentSong--;
-  if (currentSong < 0) {
-    currentSong = filteredSongs.length - 1; // Go to the last song if reached the beginning
-  };
-  playCurrentSong();
-  player.play();
-};
-
-function playSong(songIndex) {
-    currentSong = songIndex;
-    playCurrentSong(playbackPosition);
-    speedSelect.value = '1';
 }
 
-async function playCurrentSong(playbackPosition) {
-    player.stop(); // Stop the currently playing song
-    player.unload(); // Unload the current song
-    playbackPosition = await getCurrentTimeDB()
-    episodeChapters = await getEpisodeChapters()
-    player = new Howl({
-  	src: [filteredSongs[currentSong].url],
-	    html5: true,
-	    onload: function() {
-        player.seek(playbackPosition);        
-        updateMetadata();
-        mediaSessionUpdateMeta()
-        player.play()
-        updateChapter(playbackPosition)
-      },
-      onplay: function() {
-        mediaSessionUpdateMeta()
-        requestAnimationFrame(step)
-        requestAnimationFrame(timeSpan)
-        requestAnimationFrame(chapterSpanFunction)
-        intervalId = setInterval(storeTime, 1000)
-      },
-      onpause: function() {
-        pausedPosition = player.seek();
-        clearInterval(intervalId) 
-      },
-      onend: function() {
-        var currentSongData = filteredSongs[currentSong];
-        document.getElementById('song-title').textContent = currentSongData.name;
-        episodePlayedDB(currentSongData.id)
-      }
-    }
-  )
+// Loading and playing //
+
+function metadataLoaded() {
+  return new Promise((resolve, reject) => {
+    audio.addEventListener('loadedmetadata', resolve, { once: true });
+    audio.addEventListener('error', () => reject(audio.error), { once: true });
+  });
 }
 
-function pauseButton() {
-    playbackPosition = player.seek();
-    player.pause();
+async function loadEpisode(index, autoplay) {
+  savePosition();
+  ready = false;
+  playWhenReady = autoplay;
+  current = index;
+  chapters = [];
+  lastSaved = null;
+  const episode = episodes[index];
+  showEpisode(episode);
+
+  // Load before waiting for anything, while the browser still counts this as a click
+  const loaded = metadataLoaded();
+  audio.src = episode.url;
+  audio.load();
+  try {
+    const [position, episodeChapters] = await Promise.all([fetchPosition(episode.id), fetchChapters(episode.id), loaded]);
+    // Another episode was picked in the meantime
+    if (current !== index) return;
+    chapters = episodeChapters;
+    // Start over if it was already at the end
+    const start = position < audio.duration - 2 ? position : 0;
+    lastSaved = position;
+    audio.currentTime = start;
+    ready = true;
+    showProgress();
+    if (playWhenReady) play();
+  } catch (error) {
+    if (current !== index) return;
+    console.error(error);
+    byId('chapter-name').textContent = 'Could not load this episode';
+  }
 }
 
-function playButton(playbackPosition) {
-    player.seek(playbackPosition);
-    player.play();
+function play() {
+  playWhenReady = true;
+  // Browsers refuse to play until the user has clicked something
+  if (ready) audio.play().catch(console.error);
 }
 
-function skipForward() {
-  playbackPosition = player.seek();
-  forwardPosition = playbackPosition + 30;
-  player.seek(forwardPosition);
-}
-
-function skipBackward() {
-  playbackPosition = player.seek();
-  backwardPosition = playbackPosition - 30;
-  player.seek(backwardPosition);
+function pause() {
+  playWhenReady = false;
+  audio.pause();
 }
 
 function togglePlay() {
-  if (player) {
-    if (player.playing()) {
-      player.pause();
-    } else {
-      if (pausedPosition > 0) {
-        player.seek(pausedPosition);
-        player.play()
-      } else {
-        player.seek(playbackPosition)
-        player.play()
-      }
-    }
-  }
-}
-
-function getCurrentTimeSpan() {
-  var seek = player.seek() || 0;
-  var currentMinutes = Math.floor(seek / 60);
-  var currentSeconds = Math.trunc(seek % 60);
-  var currentHours = Math.floor(currentMinutes / 60);
-  var currentMinutes = currentMinutes % 60;
-  var currentTimeSpan = currentHours + ":" + currentMinutes + ":" + currentSeconds;
-  return currentTimeSpan
-}
-
-function getTotalTime() {
-  var totalTime = player.duration();
-  var totalMinutes = Math.floor(totalTime / 60);
-  var totalSeconds = Math.trunc(totalTime % 60);
-  var totalHours = Math.floor(totalMinutes / 60);
-  var totalMinutes = totalMinutes % 60;
-  var totalDuration = totalHours + ":" + totalMinutes + ":" + totalSeconds
-  return totalDuration
-}
-
-function step() {
-  var seek = player.seek() || 0;
-  progress.style.width = (((seek / player.duration()) * 100) || 0) + '%';
-  if (player.playing()) {
-      requestAnimationFrame(step);
-  }
-}
-
-function seekBar(event) {
-  var duration = player.duration();
-  var offset = event.clientX - progressBarContainer.offsetLeft;
-  var containerWidth = progressBarContainer.clientWidth;
-  var percentage = (offset / containerWidth) * 100;
-  progress.style.width = percentage + '%';
-  var skipSeconds = duration * ( percentage / 100 );
-  player.seek(skipSeconds);
-  pausedPosition = player.seek()
-  updateChapter(skipSeconds);
-}
-
-speedSelect.addEventListener('change', function() {
-  var selectedSpeed = parseFloat(speedSelect.value);
-  changePlaybackSpeed(selectedSpeed);
-});
-
-function timeSpan() {
-  var currentTimeSpan = getCurrentTimeSpan();
-  var totalTime = getTotalTime(); 
-  var currentTimeElement = document.getElementById("current-time");
-  var totalTimeElement = document.getElementById("total-time");
-  currentTimeElement.innerHTML = currentTimeSpan ;
-  totalTimeElement.innerHTML = totalTime;
-  requestAnimationFrame(timeSpan)
-}
-
-function storeTime() {
-  var episode_id = filteredSongs[currentSong].id
-  var currentTimeStore = player.seek()
-  var postData = {
-    episode_id: episode_id,
-    current_time: currentTimeStore 
-  }
-  var jsonData = JSON.stringify(postData);
-  if (player.playing) {
-    apiFetch('/current-time', {
-      method: 'POST',
-      headers: {
-        'Content-Type':'application/json'
-      },
-      body: jsonData
-    })
+  if (ready ? audio.paused : !playWhenReady) {
+    play();
   } else {
-    return 
+    pause();
   }
 }
 
-async function getCurrentTimeDB() {
-  var episode_id = filteredSongs[currentSong].id
-  var url = '/current-time?episode_id=' + episode_id;
-  try {
-    const response = await apiFetch(url, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json'
-      }
+function seekTo(seconds) {
+  if (!ready) return;
+  audio.currentTime = Math.min(Math.max(seconds, 0), audio.duration);
+}
+
+// The closest episode in that direction that is not hidden, or -1
+function findEpisode(start, direction) {
+  for (let i = start; i >= 0 && i < episodes.length; i += direction) {
+    if (rows[i].isConnected) return i;
+  }
+  return -1;
+}
+
+function playNext() {
+  let next = findEpisode(current + 1, 1);
+  if (next === -1) next = findEpisode(0, 1);
+  if (next !== -1) loadEpisode(next, true);
+}
+
+function playPrevious() {
+  let previous = findEpisode(current - 1, -1);
+  if (previous === -1) previous = findEpisode(episodes.length - 1, -1);
+  if (previous !== -1) loadEpisode(previous, true);
+}
+
+function episodeEnded() {
+  const episode = episodes[current];
+  savePosition();
+  post('/episode-played', { episode_id: episode.id });
+  episode.played = 1;
+  rows[current].querySelector('.played').textContent = '1';
+  playWhenReady = false;
+  const next = findEpisode(current + 1, 1);
+  if (next !== -1) loadEpisode(next, true);
+}
+
+// Chapters //
+
+function currentChapter() {
+  return chapters.findLastIndex((chapter) => audio.currentTime >= chapter.startTime);
+}
+
+function skipToChapter(index) {
+  if (!ready || !chapters.length) return;
+  seekTo(chapters[Math.min(Math.max(index, 0), chapters.length - 1)].startTime);
+  play();
+}
+
+// Display //
+
+function formatTime(seconds) {
+  const total = Math.floor(seconds) || 0;
+  const pad = (number) => String(number).padStart(2, '0');
+  return `${Math.floor(total / 3600)}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`;
+}
+
+function showProgress() {
+  const duration = audio.duration || 0;
+  byId('current-time').textContent = formatTime(audio.currentTime);
+  byId('total-time').textContent = formatTime(duration);
+  byId('progress-bar').style.width = duration ? `${(audio.currentTime / duration) * 100}%` : '0%';
+  if (!ready) return;
+  const index = currentChapter();
+  byId('chapter-name').textContent = index === -1 ? 'No Chapters Available' : `Chapter ${index}: ${chapters[index].title}`;
+}
+
+function showEpisode(episode) {
+  byId('song-title').textContent = episode.name;
+  byId('song-image').src = episode.cover_art_url;
+  // The server has already removed anything unsafe from this
+  byId('description-full-text').innerHTML = episode.description;
+  byId('chapter-name').textContent = '';
+  document.title = `${episode.artist} - ${episode.name}`;
+  if (byId('now-playing')) byId('now-playing').removeAttribute('id');
+  rows[current].id = 'now-playing';
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: episode.name,
+      artist: episode.artist,
+      artwork: [{ src: episode.cover_art_url, sizes: '512x512', type: 'image/jpeg' }]
     });
-    const myJson = await response.json();
-    playbackPosition = myJson['current_time_get']
-    return playbackPosition 
-  } catch (error) {
-    console.error(error);
-    throw error;
-  }
-}
-async function getEpisodeChapters() {
-  var episode_id = filteredSongs[currentSong].id
-  var url = '/episode-metadata?query=chapters&episode_id=' + episode_id;
-  try {
-    const response = await apiFetch(url, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json'
-      }
-    })
-    const chaptersJson = await response.json();
-    episodeChapters = chaptersJson['episode_chapters']
-    return episodeChapters 
-  } catch (error) {
-    console.error(error);
-    throw error;
   }
 }
 
-function nextChapterSkip() {
-  currentChapterIndex++
-  var chaptersLength = episodeChapters.length
-  if (currentChapterIndex >= chaptersLength) {
-    currentChapterIndex = chaptersLength - 1
+function createRow(episode, index) {
+  const row = document.createElement('div');
+  row.className = 'song';
+  const columns = { artist: episode.artist, details: `${episode.date} - ${episode.name}`, played: episode.played };
+  for (const [name, text] of Object.entries(columns)) {
+    const column = document.createElement('p');
+    column.className = name;
+    column.textContent = text;
+    row.appendChild(column);
   }
-  var startTime = episodeChapters[currentChapterIndex]['startTime']
-  console.log(currentChapterIndex)
-  player.seek(startTime)
-  player.play()
+  row.addEventListener('click', () => {
+    if (index === current && ready) {
+      play();
+    } else {
+      loadEpisode(index, true);
+    }
+  });
+  return row;
 }
 
-function previousChapterSkip() {
-  currentChapterIndex--
-  if (currentChapterIndex <= 0) {
-    currentChapterIndex = 0 
-  }
-  var startTime = episodeChapters[currentChapterIndex]['startTime']
-  console.log(currentChapterIndex)
-  player.seek(startTime)
-  player.play()
+function hidePlayed() {
+  episodes.forEach((episode, index) => {
+    if (episode.played) rows[index].remove();
+  });
 }
 
-function chapterSpanFunction() {
-  chapterSpan = document.getElementById("chapter-name")
-  if (episodeChapters.length > 0) {
-    chapterSpan.textContent = "Chapter " + currentChapterIndex + ": " + episodeChapters[currentChapterIndex]['title']
-    requestAnimationFrame(chapterSpanFunction)
-  } else {
-    chapterSpan.textContent = "No Chapters Available"   
-    requestAnimationFrame(chapterSpanFunction)
-  }
+// Speed //
+
+function setSpeed(speed) {
+  // The default is what the browser goes back to when it loads the next episode
+  audio.defaultPlaybackRate = speed;
+  audio.playbackRate = speed;
 }
 
-function updateChapter(skipSeconds) {
-  chaptersLength = episodeChapters.length
-  chapterSpan = document.getElementById("chapter-name")
-  if (chaptersLength > 0) {
-    for (var i = 0; i < chaptersLength; i++) {
-      if (skipSeconds >= episodeChapters[i]['startTime']) {
-        currentChapterIndex = i;
-        chapterSpan.textContent = "Chapter " + currentChapterIndex + ": " + episodeChapters[i]['title']
-      } else {
-        break
-      }
+function restoreSpeed() {
+  const select = byId('speed-select');
+  const saved = localStorage.getItem(SPEED_KEY);
+  if ([...select.options].some((option) => option.value === saved)) select.value = saved;
+  setSpeed(Number(select.value));
+  select.addEventListener('change', () => {
+    localStorage.setItem(SPEED_KEY, select.value);
+    setSpeed(Number(select.value));
+  });
+}
+
+// Controls //
+
+function connectAudio() {
+  audio.addEventListener('timeupdate', () => {
+    showProgress();
+    if (!audio.paused && Math.abs(audio.currentTime - lastSaved) >= SAVE_INTERVAL) savePosition();
+  });
+  audio.addEventListener('seeked', () => savePosition());
+  // Reaching the end also counts as a pause, but that is handled by ended
+  audio.addEventListener('pause', () => {
+    if (!audio.ended) savePosition();
+  });
+  audio.addEventListener('ended', episodeEnded);
+  window.addEventListener('pagehide', () => savePosition());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) savePosition();
+  });
+}
+
+function connectButtons() {
+  const actions = {
+    'previous-episode': playPrevious,
+    'next-episode': playNext,
+    'previous-chapter': () => skipToChapter(currentChapter() - 1),
+    'next-chapter': () => skipToChapter(currentChapter() + 1),
+    'skip-backward': () => seekTo(audio.currentTime - SKIP_SECONDS),
+    'skip-forward': () => seekTo(audio.currentTime + SKIP_SECONDS),
+    'toggle-play': togglePlay,
+    'hide-played': hidePlayed
+  };
+  for (const [id, action] of Object.entries(actions)) {
+    byId(id).addEventListener('click', action);
+  }
+  byId('progress-bar-container').addEventListener('click', (event) => {
+    const bar = event.currentTarget.getBoundingClientRect();
+    seekTo(audio.duration * (event.clientX - bar.left) / bar.width);
+  });
+}
+
+// Lock screen, headphones and media keys
+function connectMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  const actions = {
+    play: play,
+    pause: pause,
+    seekbackward: () => seekTo(audio.currentTime - SKIP_SECONDS),
+    seekforward: () => seekTo(audio.currentTime + SKIP_SECONDS),
+    nexttrack: playNext,
+    previoustrack: playPrevious,
+    seekto: (details) => seekTo(details.seekTime)
+  };
+  for (const [name, action] of Object.entries(actions)) {
+    try {
+      navigator.mediaSession.setActionHandler(name, action);
+    } catch (error) {
+      console.log(`This browser has no ${name} control`);
     }
   }
 }
 
-function mediaSessionUpdateMeta() {
-  var currentSongData = filteredSongs[currentSong];
-  var currentSongName = currentSongData.name;
-  var currentSongImage = currentSongData.cover_art_url;
-  var currentSongArtist = currentSongData.artist;
-  navigator.mediaSession.metadata = new MediaMetadata({
-    title: currentSongName,
-    artist: currentSongArtist,
-    artwork:[{ src: currentSongImage, sizes: '512x512', type: 'image/jpeg' }] 
-  })
-  document.title = currentSongArtist + " - " + currentSongName;
-}
-
-// MediaSession stuff for phones
-if ("mediaSession" in navigator) {
-  mediaSessionUpdateMeta();
-  navigator.mediaSession.setActionHandler("play",() => {
-    playButton()
-    mediaSessionUpdateMeta()
-  })
-  navigator.mediaSession.setActionHandler("pause",() => {
-    pauseButton()
-  })
-  navigator.mediaSession.setActionHandler("seekbackward",() => {
-    skipBackward()
-  })
-  navigator.mediaSession.setActionHandler("seekforward",() => {
-    skipForward()
-  })
-  navigator.mediaSession.setActionHandler("nexttrack", () => {
-    playNext()
-    mediaSessionUpdateMeta()
-  })
-  navigator.mediaSession.setActionHandler("previoustrack", () => {
-    playPrevious()
-    mediaSessionUpdateMeta()
-  })
-  navigator.mediaSession.setActionHandler("seekto", (details) => {
-    player.seek(details.seekTime);
-  })
+rows = episodes.map(createRow);
+byId('song-list').append(...rows);
+if (episodes.length) {
+  restoreSpeed();
+  connectAudio();
+  connectButtons();
+  connectMediaSession();
+  loadEpisode(0, false);
+} else {
+  byId('song-title').textContent = 'No episodes downloaded yet';
 }

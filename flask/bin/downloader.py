@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from .util import sanitizeNames
 
-# Formats the web player (howler.js) can play
+# Formats browsers can play
 AUDIO_EXTENSIONS = [".mp3", ".m4a", ".m4b", ".mp4", ".aac", ".ogg", ".oga", ".opus", ".flac", ".wav", ".webm"]
 CONTENT_TYPE_EXTENSIONS = {
     "audio/mpeg": ".mp3",

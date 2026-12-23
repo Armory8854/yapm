@@ -25,6 +25,15 @@ def create_app():
     # A new database gets its subscriptions back from the OPML file
     syncOPML(db_file, opml_file)
 
+    # Gunicorn's file wrapper can't seek, so resuming an episode would read the file from the start.
+    # Hiding it makes Flask use its own, which goes straight to the right place
+    flask_app = app.wsgi_app
+    def seekableFiles(environ, start_response):
+        # A copy, because Gunicorn still needs the original
+        environ = {key: value for key, value in environ.items() if key != "wsgi.file_wrapper"}
+        return flask_app(environ, start_response)
+    app.wsgi_app = seekableFiles
+
     # An error here would otherwise kill the scheduler thread for good
     def safeDownload(wait=False):
         try:
