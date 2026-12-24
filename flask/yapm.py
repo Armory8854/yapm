@@ -2,13 +2,14 @@ import threading
 import time
 import traceback
 from datetime import date
+from urllib.parse import quote
 import nh3
 import schedule
 from flask import Flask, render_template, request, url_for, flash, redirect, send_file, request, jsonify
 from bin.auth import initAuth
 from bin.new_podcast_download import downloadNewFunction
 from bin.new_podcast_source import newPodcastSource
-from bin.db import initDB, gatherSettings, updateDB, gatherDownloadedPodcasts, removePodcastSource, gatherPodcastSources, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit
+from bin.db import initDB, gatherSettings, updateDB, gatherDownloadedPodcasts, removePodcastSource, gatherPodcastSources, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import searchForPodcasts
 from bin.restore import syncOPML, restoreFromDisk
@@ -85,31 +86,45 @@ def create_app():
         subscriptions = [{"title": title, "url": url, "limit": limits[url]} for title, url in zip(titles, urls)]
         return render_template('settings.html', settings=settings_dict, subscriptions=subscriptions, missing=countMissing(db_file))
 
-    # Post and get could be used here for searching and indexing
     @app.route("/search")
     def search(name=None):
-        return render_template('search.html')
+        search_term = request.args.get('q', '').strip()
+        search_list = []
+        if search_term:
+            try:
+                search_list = searchForPodcasts(search_term)
+            except Exception:
+                traceback.print_exc()
+                flash("Search is not working right now. You can still paste an RSS link.", "error")
+        subscribed = gatherPodcastSources(db_file)[2]
+        return render_template('search.html', search_term=search_term, search_list=search_list, subscribed=subscribed)
 
+    # The search box takes a name or an RSS link
     @app.route("/search-index", methods=["POST"])
     def search_index(name=None):
         search_term = request.form.get('search-index', '').strip()
         if search_term.lower().startswith(("http://", "https://")):
             return redirect(url_for('index' if addSource(search_term) else 'search'))
-        search_list = []
-        try:
-            search_list = searchForPodcasts(search_term)
-        except Exception:
-            traceback.print_exc()
-            flash("Search is not working right now. You can still paste an RSS link.", "error")
-        subscribed = gatherPodcastSources(db_file)[2]
-        return render_template('search.html', search_term=search_term, search_list=search_list, subscribed=subscribed)
+        return redirect(url_for('search', q=search_term))
 
     @app.route("/podcasts")
     def podcasts(name=None):
-        # Descriptions are shown as HTML, so strip anything that could run code
-        downloaded_podcasts = [row[:5] + (nh3.clean(row[5] or ""),) + row[6:] for row in gatherDownloadedPodcasts(db_file)]
-        podcast_titles = gatherPodcastSources(db_file)[0]
-        return render_template('podcasts.html', podcasts=downloaded_podcasts, podcast_titles=podcast_titles)
+        return render_template('podcasts.html', podcast_titles=gatherPodcastSources(db_file)[0])
+
+    # Everything the player needs, newest first. Descriptions are left out because they are long
+    @app.route("/episodes")
+    def episodes(name=None):
+        rows = sorted(gatherDownloadedPodcasts(db_file), key=lambda row: row[3] or "", reverse=True)
+        return jsonify([{
+            "id": row[12],
+            "name": row[2],
+            "artist": row[0],
+            "url": "/" + quote(row[8]),
+            "cover_art_url": "/" + quote(row[4]),
+            "date_text": episodeDate(row[3]),
+            "played": row[9],
+            "length": row[13],
+        } for row in rows])
 
     # Could get a GET request to change how settings are queried
     # Not as urgent though compared to other sections
@@ -150,7 +165,7 @@ def create_app():
         data = request.json.get
         episode_id = data('episode_id')
         episodePlayedDB(db_file, episode_id)
-        return(podcasts())
+        return jsonify(episode_id=episode_id)
 
     @app.route("/current-time", methods=['POST', 'GET'])
     def current_time(name=None):
@@ -210,13 +225,11 @@ def create_app():
     # Future proofing this for any possible future additions
     @app.route("/episode-metadata",methods=['GET'])
     def episode_metadata(name=None):
-        if request.method == 'GET':
-            metadata_query = request.args.get('query')
-            episode_id = request.args.get('episode_id')
-            chapters = ""
-            if metadata_query == 'chapters': 
-                chapters = getChaptersDB(db_file, episode_id)
-        return jsonify(episode_id=episode_id, episode_chapters=chapters)
+        episode_id = request.args.get('episode_id')
+        # Descriptions are shown as HTML, so strip anything that could run code
+        description = nh3.clean(getDescriptionDB(db_file, episode_id))
+        return jsonify(episode_id=episode_id, episode_chapters=getChaptersDB(db_file, episode_id), episode_description=description)
+
     ## Hourly Downloads ##
     # Initiate the hourly scheduler here
     downloadSchedule()

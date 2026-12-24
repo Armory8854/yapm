@@ -23,7 +23,7 @@
 <h2>Latest episodes</h2>
 <div class="list">
   {% for episode in latest %}
-  <a class="row" href="/podcasts?episode={{ episode[12] }}">
+  <a class="row" data-episode="{{ episode[12] }}" href="/podcasts?episode={{ episode[12] }}">
     <img src="/{{ episode[4]|urlencode }}" alt="">
     <span class="row-text">
       <span class="row-title">{{ episode[2] }}</span>

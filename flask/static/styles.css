@@ -22,6 +22,11 @@
     min-width: 0;
 }
 
+/* Room for the player bar when the browser scrolls to something */
+html {
+    scroll-padding-bottom: 120px;
+}
+
 [hidden] {
     display: none !important;
 }
@@ -74,7 +79,15 @@ button, select, .button, [type=checkbox] {
     outline-offset: 2px;
 }
 
-main {
+main:focus {
+    outline: none;
+}
+
+main[aria-busy=true] {
+    opacity: 0.6;
+}
+
+.page {
     flex: 1;
     width: 100%;
     max-width: 1120px;
@@ -698,7 +711,7 @@ nav a:hover, nav a[aria-current] {
 }
 
 @media (max-width: 700px) {
-    main {
+    .page {
         padding: 20px 16px;
     }
 
