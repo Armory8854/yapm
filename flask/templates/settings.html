@@ -6,6 +6,7 @@
   <form method="POST" action="/settings-update">
     <section class="panel">
       <h2>Downloads</h2>
+      <p class="quiet">For every podcast, unless you choose something else for it below.</p>
       <label class="setting" for="download_all">
         <span><strong>Download every episode</strong><small>Gets the whole back catalog. This can use a lot of space.</small></span>
         <input type="checkbox" id="download_all" name="download_all" value="1"{% if settings.download_all|int(0) %} checked{% endif %}>
@@ -28,8 +29,37 @@
     </section>
     <button class="button primary">Save settings</button>
   </form>
-  <section class="panel subscriptions">
-    <h2>Subscriptions</h2>
+  <section class="panel subscriptions" id="podcasts">
+    <h2>Podcasts</h2>
+    <p class="quiet">Choosing fewer episodes never deletes the ones you have.</p>
+    {% for podcast in subscriptions %}
+    <div class="subscription">
+      <div class="subscription-name">
+        <strong>{{ podcast.title }}</strong>
+        {% set gone = missing.get(podcast.title, 0) %}
+        {% if gone %}<small>{{ gone }} {{ "episode is" if gone == 1 else "episodes are" }} no longer available</small>{% endif %}
+      </div>
+      <form class="limit" method="POST" action="/download-limit">
+        <input type="hidden" name="podcast-url" value="{{ podcast.url }}">
+        <select name="choice" aria-label="Episodes to get of {{ podcast.title }}">
+          <option value="default"{% if podcast.limit is none %} selected{% endif %}>Default ({{ "all" if settings.download_all|int(0) else settings.max_downloads }})</option>
+          <option value="all"{% if podcast.limit == 0 %} selected{% endif %}>All</option>
+          <option value="some"{% if podcast.limit %} selected{% endif %}>Newest</option>
+        </select>
+        <input type="number" name="limit" min="1" step="1" value="{{ podcast.limit or settings.max_downloads }}" aria-label="How many of the newest" required>
+        <button class="button">Save</button>
+      </form>
+      <form method="POST" action="/remove-source" onsubmit="return confirm('Remove this podcast? Its episodes leave YAPM, but the files stay on disk.')">
+        <input type="hidden" name="podcast-source-removal" value="{{ podcast.title }}">
+        <button class="link-button" aria-label="Remove {{ podcast.title }}">Remove</button>
+      </form>
+    </div>
+    {% else %}
+    <p class="quiet">No podcasts yet.</p>
+    {% endfor %}
+  </section>
+  <section class="panel">
+    <h2>Import and export</h2>
     <p class="quiet">Move your podcast list to or from another app with an OPML file.</p>
     <div class="buttons">
       <a class="button" href="/opml-export">Export</a>
@@ -38,13 +68,6 @@
         <label class="button" for="uploaded_opml_file">Import</label>
       </form>
     </div>
-    {% for title in podcast_titles %}
-    <form class="subscription" method="POST" action="/remove-source" onsubmit="return confirm('Remove this podcast? Its episodes leave YAPM, but the files stay on disk.')">
-      <span>{{ title }}</span>
-      <input type="hidden" name="podcast-source-removal" value="{{ title }}">
-      <button class="link-button" aria-label="Remove {{ title }}">Remove</button>
-    </form>
-    {% endfor %}
   </section>
   <form method="POST" action="/logout"><button class="button">Log out</button></form>
 </div>
@@ -54,6 +77,20 @@
   const showMax = () => { document.getElementById('max-downloads-setting').hidden = all.checked; };
   all.addEventListener('change', showMax);
   showMax();
+  // The number is only for "Newest", and Save only shows once something changed
+  document.querySelectorAll('.limit').forEach((form) => {
+    const number = form.elements.limit;
+    const save = form.querySelector('button');
+    const showNumber = () => {
+      number.hidden = form.elements.choice.value !== 'some';
+      number.disabled = number.hidden;
+    };
+    save.hidden = true;
+    for (const name of ['input', 'change']) {
+      form.addEventListener(name, () => { showNumber(); save.hidden = false; });
+    }
+    showNumber();
+  });
   document.querySelectorAll('[data-step]').forEach((button) => {
     button.addEventListener('click', () => {
       max.value = Math.max(1, (Number(max.value) || 1) + Number(button.dataset.step));

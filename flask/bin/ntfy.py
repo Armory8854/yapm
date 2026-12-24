@@ -12,6 +12,10 @@ def ntfyDownloadFinished(ntfy_url, podcast_title, episode_title):
     message = str(f"Download finished: {podcast_title} - {episode_title}")
     ntfyMessage(ntfy_url, message)
 
+def ntfyEpisodeMissing(ntfy_url, podcast_title, episode_title):
+    message = str(f"Not available: {podcast_title} - {episode_title}. The podcast may have taken it down")
+    ntfyMessage(ntfy_url, message)
+
 def ntfyDownloadFailed(ntfy_url, podcast_title, episode_title):
     message = str(f"Download failed: {podcast_title} - {episode_title}. Check logs!")
     ntfyMessage(ntfy_url, message)

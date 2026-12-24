@@ -642,13 +642,37 @@ nav a:hover, nav a[aria-current] {
 
 .subscription {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    gap: 6px 12px;
     margin-top: 12px;
     padding-top: 12px;
     border-top: 1px solid var(--line);
-    font-weight: 600;
+}
+
+.subscription-name {
+    flex: 1 1 200px;
+}
+
+.subscription-name small {
+    display: block;
+    color: var(--text-quiet);
+    font-size: 14px;
+}
+
+.limit {
+    display: flex;
+    gap: 8px;
+}
+
+.limit select, .limit input {
+    width: auto;
+    min-height: 44px;
+}
+
+.limit input {
+    width: 72px;
+    text-align: center;
 }
 
 /* Login */

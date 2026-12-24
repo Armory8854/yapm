@@ -26,6 +26,8 @@ init_episodes_command = """ CREATE TABLE IF NOT EXISTS episodes(
     episode_chapters BLOB,
     episode_id INTEGER PRIMARY KEY,
     episode_length INTEGER,
+    missing_count INTEGER DEFAULT 0,
+    retry_after INTEGER DEFAULT 0,
     UNIQUE(podcast_title, episode_title, episode_date),
     FOREIGN KEY(podcast_title) REFERENCES podcasts(podcast_title)
 );"""
@@ -62,13 +64,21 @@ def migrateEpisodes(db_file):
         # Closing without a commit rolls everything back
         con.close()
 
-## Upgrades databases from before episode lengths were saved
-def addEpisodeLength(db_file):
+## Upgrades databases from before these columns existed
+def addNewColumns(db_file):
+    new_columns = [
+        ("episodes", "episode_length", "INTEGER"),
+        # How often the server said the episode does not exist, and when to ask again
+        ("episodes", "missing_count", "INTEGER DEFAULT 0"),
+        ("episodes", "retry_after", "INTEGER DEFAULT 0"),
+        # Empty uses the setting for all podcasts, 0 is every episode
+        ("podcasts", "download_limit", "INTEGER"),
+    ]
     con = sqlite3.connect(db_file)
-    columns = [row[1] for row in con.execute("PRAGMA table_info(episodes);")]
-    if "episode_length" not in columns:
-        con.execute("ALTER TABLE episodes ADD COLUMN episode_length INTEGER")
-        con.commit()
+    for table, column, column_type in new_columns:
+        if column not in [row[1] for row in con.execute(f"PRAGMA table_info({table});")]:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {column_type}")
+    con.commit()
     con.close()
 
 ## The init DB for first runs / testing purposes
@@ -95,6 +105,7 @@ def initDB(db_file):
             podcast_description TEXT, 
             podcast_index_id INTEGER,
             podcast_value_link TEXT,
+            download_limit INTEGER,
             UNIQUE(podcast_url)
         );"""
         init_settings_command = """ CREATE TABLE IF NOT EXISTS settings(
@@ -126,7 +137,7 @@ def initDB(db_file):
     else:
         print("DB ALREADY EXISTS")
         migrateEpisodes(db_file)
-        addEpisodeLength(db_file)
+        addNewColumns(db_file)
 
 # New Podcast functions #
 ## Inserts new *EPISODES* into the PODCAST table
@@ -142,15 +153,50 @@ def updateEpisodeExtras(db_file, podcast_title, episode_title, episode_date, epi
         WHERE podcast_title=? AND episode_title=? AND episode_date=?"""
     executeDB(db_file, command, (episode_length, episode_image, podcast_title, episode_title, episode_date))
 
-## Checks for new possible downloads    
-def downloadSearch(db_file):
-    global new_episodes
-    command = "SELECT * FROM episodes WHERE downloaded=0;"
+## Episodes of a podcast that are already saved, as {(title, date): row}
+def gatherKnownEpisodes(db_file, podcast_title):
     con = sqlite3.connect(db_file)
-    cur = con.cursor()
-    new_episodes = cur.execute(command).fetchall()
+    rows = con.execute("SELECT * FROM episodes WHERE podcast_title=?", (podcast_title,)).fetchall()
     con.close()
-    return new_episodes
+    return {(row[2], row[3]): row for row in rows}
+
+## Podcasts sometimes fix a broken link later
+def updateEpisodeLink(db_file, episode_id, episode_link):
+    executeDB(db_file, "UPDATE episodes SET episode_link=? WHERE episode_id=?", (episode_link, episode_id))
+
+## Checks for new possible downloads, newest first. Skips missing episodes until it is time to ask again
+def downloadSearch(db_file):
+    con = sqlite3.connect(db_file)
+    rows = con.execute("SELECT * FROM episodes WHERE downloaded=0 AND COALESCE(retry_after, 0)<=? ORDER BY episode_date DESC, episode_id", (int(time.time()),)).fetchall()
+    con.close()
+    return rows
+
+## Asks again after 1 day, then 2, 4, 8 and so on, up to 30. Returns how often it has been missing
+def episodeMissing(db_file, episode_id):
+    con = sqlite3.connect(db_file)
+    count = (con.execute("SELECT missing_count FROM episodes WHERE episode_id=?", (episode_id,)).fetchone()[0] or 0) + 1
+    days = min(2 ** (count - 1), 30)
+    con.execute("UPDATE episodes SET missing_count=?, retry_after=? WHERE episode_id=?", (count, int(time.time()) + days * 86400, episode_id))
+    con.commit()
+    con.close()
+    return count
+
+## How many episodes of each podcast are gone from its server
+def countMissing(db_file):
+    con = sqlite3.connect(db_file)
+    rows = con.execute("SELECT podcast_title, COUNT(*) FROM episodes WHERE downloaded=0 AND missing_count>0 GROUP BY podcast_title;").fetchall()
+    con.close()
+    return dict(rows)
+
+## Each podcast's own limit by feed link: None for the default, 0 for every episode
+def gatherDownloadLimits(db_file):
+    con = sqlite3.connect(db_file)
+    rows = con.execute("SELECT podcast_url, download_limit FROM podcasts;").fetchall()
+    con.close()
+    return dict(rows)
+
+def setDownloadLimit(db_file, podcast_url, download_limit):
+    executeDB(db_file, "UPDATE podcasts SET download_limit=? WHERE podcast_url=?", (download_limit, podcast_url))
 
 ## Updates a podcast as downloaded
 def podcastDownloaded(db_file, episode_id, file_path):

@@ -8,7 +8,7 @@ from flask import Flask, render_template, request, url_for, flash, redirect, sen
 from bin.auth import initAuth
 from bin.new_podcast_download import downloadNewFunction
 from bin.new_podcast_source import newPodcastSource
-from bin.db import initDB, gatherSettings, updateDB, gatherDownloadedPodcasts, removePodcastSource, gatherPodcastSources, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, countUnplayed
+from bin.db import initDB, gatherSettings, updateDB, gatherDownloadedPodcasts, removePodcastSource, gatherPodcastSources, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import searchForPodcasts
 from bin.restore import syncOPML, restoreFromDisk
@@ -80,8 +80,10 @@ def create_app():
     @app.route("/settings")
     def settings(name=None):
         settings_dict = gatherSettings(db_file)
-        podcast_titles = gatherPodcastSources(db_file)[0]
-        return render_template('settings.html', settings=settings_dict, podcast_titles=podcast_titles)
+        titles, _, urls = gatherPodcastSources(db_file)
+        limits = gatherDownloadLimits(db_file)
+        subscriptions = [{"title": title, "url": url, "limit": limits[url]} for title, url in zip(titles, urls)]
+        return render_template('settings.html', settings=settings_dict, subscriptions=subscriptions, missing=countMissing(db_file))
 
     # Post and get could be used here for searching and indexing
     @app.route("/search")
@@ -122,6 +124,20 @@ def create_app():
         flash("Settings saved.")
         updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url)
         return redirect(url_for('settings'))
+
+    # How many episodes to get of one podcast
+    @app.route("/download-limit", methods=["POST"])
+    def download_limit(name=None):
+        choice = request.form.get('choice')
+        limit = None
+        if choice == "all":
+            limit = 0
+        elif choice == "some":
+            limit = max(request.form.get('limit', 1, type=int), 1)
+        setDownloadLimit(db_file, request.form.get('podcast-url'), limit)
+        backgroundDownload(wait=True)
+        flash("Saved. Any episodes that are missing are downloading now.")
+        return redirect(url_for('settings') + "#podcasts")
 
     @app.route("/download-new", methods=["POST"])
     def download_new(name=None):

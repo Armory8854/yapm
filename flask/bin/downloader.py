@@ -23,6 +23,10 @@ CONTENT_TYPE_EXTENSIONS = {
     "audio/webm": ".webm",
 }
 
+## The server says the episode does not exist, so trying again right away is pointless
+class EpisodeMissing(Exception):
+    pass
+
 def pathCreator(desired_path):
     os.makedirs(desired_path, exist_ok=True)
 
@@ -63,7 +67,8 @@ def audioExtension(response, episode_link):
 def episodeBaseName(episode_title, episode_date):
     return str(episode_date + "-" + sanitizeNames(episode_title))
 
-## Saves the episode as is. Returns the saved file path, or None if it failed
+## Saves the episode as is. Returns the saved file path, or None if it failed.
+## Raises EpisodeMissing if the episode was taken down
 def episodeDownload(podcast_dir, episode_title, episode_link, episode_date, episode_id):
     max_retries = 3
     retry_delay = 10
@@ -81,6 +86,8 @@ def episodeDownload(podcast_dir, episode_title, episode_link, episode_date, epis
             pathCreator(podcast_dir)
             # Stream to disk, long episodes should not have to fit in memory
             with requests.get(episode_link, headers=REQUEST_HEADERS, stream=True, timeout=(10, 60)) as r:
+                if r.status_code in (404, 410):
+                    raise EpisodeMissing(f"{episode_link} returned {r.status_code}")
                 r.raise_for_status()
                 if getContentType(r).startswith("text/"):
                     print(f"{episode_link} is a web page, not audio")
