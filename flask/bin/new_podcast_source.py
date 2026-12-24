@@ -11,4 +11,5 @@ def newPodcastSource(db_file, new_podcast_source):
     podcast_title = values[1]
     print(podcast_title)
     newPodcastSourceDB(db_file, podcast_title, new_podcast_source)
+    return podcast_title
     

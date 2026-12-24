@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1d2021">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Cpath d='M3 4h24v13c0 5-6 8-12 11C9 25 3 22 3 17z' fill='%23fe8019'/%3E%3Cpath d='M12 9v11l9-5.5z' fill='%231d2021'/%3E%3C/svg%3E">
+  <title>{% block title %}YAPM{% endblock %}</title>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path class="brand-shield" d="M3 4h24v13c0 5-6 8-12 11C9 25 3 22 3 17z"/><path class="brand-play" d="M12 9v11l9-5.5z"/></svg>
+      YAPM
+    </a>
+    {% if session.get("logged_in") %}
+    <nav aria-label="Main">
+      {% for endpoints, label in [(["index"], "Home"), (["podcasts"], "Episodes"), (["search", "search_index"], "Add"), (["settings"], "Settings")] %}
+      <a href="{{ url_for(endpoints[0]) }}"{% if request.endpoint in endpoints %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+  </header>
+  <main>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+    <p class="notice {{ category }}" role="status">{{ message }}</p>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+  {% block after %}{% endblock %}
+</body>
+</html>

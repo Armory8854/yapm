@@ -56,7 +56,7 @@ def initAuth(app, auth_file):
         session.permanent = True
 
     def page(template, error=None, status=200):
-        return render_template(template, css_url=url_for('static', filename='styles.css'), error=error), status
+        return render_template(template, error=error), status
 
     # Runs before every request, including audio files, so new routes are protected by default
     @app.before_request

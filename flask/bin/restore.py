@@ -5,6 +5,7 @@ import re
 import traceback
 from .db import gatherPodcastSources, gatherSettings, gatherEpisodePaths, insertPodcast, insertDownloadedEpisode, podcastsMissingMetadata, updatePodcastMetadata
 from .downloader import AUDIO_EXTENSIONS, episodeBaseName
+from .episode_extras import saveEpisodeExtras
 from .new_podcast_download import download_lock
 from .parser import dateParser, dictCreation, exportToOPML, readOPML, urlPagination
 
@@ -48,6 +49,7 @@ def restorePodcastEpisodes(db_file, podcast_title, podcast_url, unknown):
         file_path = unknown[episodeBaseName(episode_title, episode_date)]
         if insertDownloadedEpisode(db_file, podcast_title, episode_link, episode_title, episode_date, podcast_image, episode_description, file_path, episode_chapters):
             del unknown[episodeBaseName(episode_title, episode_date)]
+            saveEpisodeExtras(db_file, podcast_title, episode_title, episode_date, entry)
     # Old episodes drop out of feeds, but a backup should still be playable
     for base_name, file_path in unknown.items():
         match = re.match(r"(\d{4}-\d{2}-\d{2})-(.+)", base_name)
