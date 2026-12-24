@@ -3,9 +3,9 @@ import os
 import time
 from pathlib import Path
 from urllib.parse import urlparse
-from .util import sanitizeNames
+from .util import REQUEST_HEADERS, sanitizeNames
 
-# Formats the web player (howler.js) can play
+# Formats browsers can play
 AUDIO_EXTENSIONS = [".mp3", ".m4a", ".m4b", ".mp4", ".aac", ".ogg", ".oga", ".opus", ".flac", ".wav", ".webm"]
 CONTENT_TYPE_EXTENSIONS = {
     "audio/mpeg": ".mp3",
@@ -42,7 +42,7 @@ def imageDownload(podcast_title, image_url):
     if fileChecker(save_path) == True:
         exit
     else:
-        r = requests.get(image_url, timeout=30)
+        r = requests.get(image_url, headers=REQUEST_HEADERS, timeout=30)
         r.raise_for_status()
         with open(file_name, 'wb') as f:
             f.write(r.content)
@@ -81,7 +81,7 @@ def episodeDownload(podcast_dir, episode_title, episode_link, episode_date):
         try:
             pathCreator(podcast_dir)
             # Stream to disk, long episodes should not have to fit in memory
-            with requests.get(episode_link, stream=True, timeout=(10, 60)) as r:
+            with requests.get(episode_link, headers=REQUEST_HEADERS, stream=True, timeout=(10, 60)) as r:
                 r.raise_for_status()
                 if getContentType(r).startswith("text/"):
                     print(f"{episode_link} is a web page, not audio")

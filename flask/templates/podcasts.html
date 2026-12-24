@@ -2,7 +2,7 @@
 <html lang="en">
     <body>
       {% include "header.html" %}
-	  <button class="button-style" onclick="hidePlayed()">Hide Played</button>
+	  <button class="button-style" id="hide-played">Hide Played</button>
 	  <div class="media-player-container">
 		<div id="player-left-column">
 	  	  <div id="player-left-top">
@@ -26,13 +26,13 @@
 		  </div>
 	    </div>
 	    <div id="player-left-bottom">
-	      <button class="button-style media-button" onclick="playPrevious()"><span class="material-icons">skip_previous</span></button>
-	      <button class="button-style media-button" onclick="playNext()"><span class="material-icons">skip_next</span></button>
-		  <button class="button-style media-button" onclick="previousChapterSkip()"><span class="material-symbols-outlined">first_page</span></button>
-		  <button class="button-style media-button" onclick="nextChapterSkip()"><span class="material-symbols-outlined">last_page</span></button>
-		  <button class="button-style media-button" onclick="skipBackward()"><span class="material-symbols-outlined">fast_rewind</span></button>
-		  <button class="button-style media-button" onclick="skipForward()"><span class="material-symbols-outlined">fast_forward</span></button>
-	      <button class="button-style media-button" onclick="togglePlay()"><span class="material-icons">play_arrow</span><span class="material-icons">pause</span></button>
+	      <button class="button-style media-button" id="previous-episode"><span class="material-icons">skip_previous</span></button>
+	      <button class="button-style media-button" id="next-episode"><span class="material-icons">skip_next</span></button>
+		  <button class="button-style media-button" id="previous-chapter"><span class="material-symbols-outlined">first_page</span></button>
+		  <button class="button-style media-button" id="next-chapter"><span class="material-symbols-outlined">last_page</span></button>
+		  <button class="button-style media-button" id="skip-backward"><span class="material-symbols-outlined">fast_rewind</span></button>
+		  <button class="button-style media-button" id="skip-forward"><span class="material-symbols-outlined">fast_forward</span></button>
+	      <button class="button-style media-button" id="toggle-play"><span class="material-icons">play_arrow</span><span class="material-icons">pause</span></button>
 	    </div>
 	  </div>
 	  <div id="player-right-column">
