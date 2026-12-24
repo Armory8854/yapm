@@ -1,24 +1,24 @@
-// The player page. `songs` is filled in by podcasts.html
+// The player. It is on every page, and pages.js keeps it there while the page changes
 const SAVE_INTERVAL = 10;  // seconds of playback between saves
 const SKIP_SECONDS = 30;
 const SPEED_KEY = 'yapm-speed';
 const HIDE_PLAYED_KEY = 'yapm-hide-played';
+const LAST_EPISODE_KEY = 'yapm-last-episode';
 const PLAY_ICON = 'M8 5v14l11-7z';
 const PAUSE_ICON = 'M6 5h4v14H6zM14 5h4v14h-4z';
 
 const byId = (id) => document.getElementById(id);
-const pageOptions = new URLSearchParams(window.location.search);
-const episodes = songs.sort((a, b) => new Date(b.date) - new Date(a.date));
-
 // One audio element is reused for every episode. Phones only let a page keep
 // playing on its own if it is the same element the user started
 const audio = new Audio();
 audio.preload = 'metadata';
 
-let rows = [];
-let podcast = pageOptions.get('podcast') || '';  // empty shows every podcast
+let episodes = [];          // every downloaded episode, newest first
+let current = null;         // the episode in the player
+let queue = '';             // the podcast to keep playing, empty for all of them
+let hidePlayed = localStorage.getItem(HIDE_PLAYED_KEY) === '1';
+let pageTitle = document.title;
 let seeking = false;        // the progress bar is being dragged
-let current = -1;           // index in episodes
 let chapters = [];
 let ready = false;          // the episode is loaded and at its saved position
 let playWhenReady = false;
@@ -55,7 +55,7 @@ function savePosition() {
   // Before ready, the position is still 0 and would overwrite the real one
   if (!ready || Math.floor(seconds) === lastSaved) return;
   lastSaved = Math.floor(seconds);
-  pendingSave = post('/current-time', { episode_id: episodes[current].id, current_time: seconds });
+  pendingSave = post('/current-time', { episode_id: current.id, current_time: seconds });
 }
 
 async function fetchPosition(id) {
@@ -65,15 +65,36 @@ async function fetchPosition(id) {
 }
 
 // An episode without working chapters should still play
-async function fetchChapters(id) {
+async function fetchDetails(id) {
   try {
-    const response = await apiFetch(`/episode-metadata?query=chapters&episode_id=${id}`);
-    const found = (await response.json()).episode_chapters || [];
+    const response = await apiFetch(`/episode-metadata?episode_id=${id}`);
+    const { episode_chapters: found, episode_description: description } = await response.json();
     // The server's way of saying there are none
-    return found.length === 1 && found[0].title === 'No Chapters' ? [] : found;
+    const none = !found || (found.length === 1 && found[0].title === 'No Chapters');
+    return { chapters: none ? [] : found, description };
   } catch (error) {
     console.error(error);
-    return [];
+    return { chapters: [], description: '' };
+  }
+}
+
+let latestRefresh = 0;
+
+async function refreshEpisodes() {
+  const refresh = ++latestRefresh;
+  try {
+    const found = await (await apiFetch('/episodes')).json();
+    if (refresh !== latestRefresh) return;
+    // Something can finish here while the server is still answering
+    const played = new Set(episodes.filter((episode) => episode.played).map((episode) => episode.id));
+    for (const episode of found) episode.played = episode.played || played.has(episode.id) ? 1 : 0;
+    episodes = found;
+    // Keeps playing even if it was removed
+    current = episodes.find((episode) => episode.id === current?.id) || current;
+    if (!current) loadFirstEpisode();
+    showEpisodeList();
+  } catch (error) {
+    console.error(error);
   }
 }
 
@@ -86,25 +107,27 @@ function metadataLoaded() {
   });
 }
 
-async function loadEpisode(index, autoplay) {
+async function loadEpisode(episode, autoplay) {
   savePosition();
   ready = false;
   playWhenReady = autoplay;
-  current = index;
+  current = episode;
   chapters = [];
   lastSaved = null;
-  const episode = episodes[index];
   showEpisode(episode);
+  localStorage.setItem(LAST_EPISODE_KEY, JSON.stringify({ id: episode.id, queue }));
 
   // Load before waiting for anything, while the browser still counts this as a click
   const loaded = metadataLoaded();
   audio.src = episode.url;
   audio.load();
   try {
-    const [position, episodeChapters] = await Promise.all([fetchPosition(episode.id), fetchChapters(episode.id), loaded]);
+    const [position, details] = await Promise.all([fetchPosition(episode.id), fetchDetails(episode.id), loaded]);
     // Another episode was picked in the meantime
-    if (current !== index) return;
-    chapters = episodeChapters;
+    if (current.id !== episode.id) return;
+    chapters = details.chapters;
+    // The server has already removed anything unsafe from this
+    byId('description-full-text').innerHTML = details.description;
     // Start over if it was already at the end
     const start = position < audio.duration - 2 ? position : 0;
     lastSaved = position;
@@ -115,7 +138,7 @@ async function loadEpisode(index, autoplay) {
     showLockScreenPosition();
     if (playWhenReady) play();
   } catch (error) {
-    if (current !== index) return;
+    if (current.id !== episode.id) return;
     console.error(error);
     byId('chapter-name').textContent = 'Could not load this episode';
   }
@@ -145,35 +168,66 @@ function seekTo(seconds) {
   audio.currentTime = Math.min(Math.max(seconds, 0), audio.duration);
 }
 
-// The closest episode in that direction that is not hidden, or -1
+const isHidden = (episode, podcast) => Boolean((podcast && episode.artist !== podcast) || (hidePlayed && episode.played));
+
+// The closest episode in that direction that belongs in the queue, or undefined
 function findEpisode(start, direction) {
   for (let i = start; i >= 0 && i < episodes.length; i += direction) {
-    if (!rows[i].hidden) return i;
+    if (!isHidden(episodes[i], queue)) return episodes[i];
   }
-  return -1;
+  return undefined;
 }
 
+const currentIndex = () => episodes.findIndex((episode) => episode.id === current.id);
+
 function playNext() {
-  let next = findEpisode(current + 1, 1);
-  if (next === -1) next = findEpisode(0, 1);
-  if (next !== -1) loadEpisode(next, true);
+  const next = findEpisode(currentIndex() + 1, 1) || findEpisode(0, 1);
+  if (next) loadEpisode(next, true);
 }
 
 function playPrevious() {
-  let previous = findEpisode(current - 1, -1);
-  if (previous === -1) previous = findEpisode(episodes.length - 1, -1);
-  if (previous !== -1) loadEpisode(previous, true);
+  const previous = findEpisode(currentIndex() - 1, -1) || findEpisode(episodes.length - 1, -1);
+  if (previous) loadEpisode(previous, true);
 }
 
 function episodeEnded() {
-  const episode = episodes[current];
   savePosition();
-  post('/episode-played', { episode_id: episode.id });
-  episode.played = 1;
+  post('/episode-played', { episode_id: current.id });
+  current.played = 1;
   playWhenReady = false;
-  showRows();
-  const next = findEpisode(current + 1, 1);
-  if (next !== -1) loadEpisode(next, true);
+  const next = findEpisode(currentIndex() + 1, 1);
+  showEpisodeList();
+  if (next) loadEpisode(next, true);
+}
+
+// The user picked an episode. After it, the player goes on with the same podcast, or with all of them
+async function pickEpisode(id, podcast) {
+  queue = podcast;
+  if (current?.id === id && ready) {
+    togglePlay();
+    return;
+  }
+  // It may have finished downloading after the list was loaded
+  if (!episodes.some((episode) => episode.id === id)) await refreshEpisodes();
+  const episode = episodes.find((other) => other.id === id);
+  if (episode) loadEpisode(episode, true);
+}
+
+// Continues with the last episode, or starts at the top of the list
+function loadFirstEpisode() {
+  const linked = Number(new URLSearchParams(window.location.search).get('episode'));
+  let last = {};
+  try {
+    last = JSON.parse(localStorage.getItem(LAST_EPISODE_KEY)) || {};
+  } catch (error) {
+    console.error(error);
+  }
+  const find = (id) => episodes.find((episode) => episode.id === id);
+  if (!find(linked) && find(last.id)) queue = last.queue || '';
+  const episode = find(linked) || find(last.id) || findEpisode(0, 1) || episodes[0];
+  if (!episode) return;
+  loadEpisode(episode, Boolean(find(linked)));
+  showView();
 }
 
 // Chapters //
@@ -235,7 +289,18 @@ function showProgress() {
 function showPlaying() {
   byId('play-icon').setAttribute('d', audio.paused ? PLAY_ICON : PAUSE_ICON);
   byId('toggle-play').setAttribute('aria-label', audio.paused ? 'Play' : 'Pause');
-  showRows();
+  showTitle();
+  markEpisodes();
+}
+
+// The tab shows the episode while it plays, and the page otherwise
+function showTitle() {
+  document.title = current && !audio.paused ? `${current.artist} - ${current.name}` : pageTitle;
+}
+
+function setPageTitle(title) {
+  pageTitle = title;
+  showTitle();
 }
 
 // Without this, a lock screen can keep showing where the last episode was
@@ -262,12 +327,11 @@ function showEpisode(episode) {
   byId('song-meta').textContent = episodeDetails(episode);
   byId('song-image').src = episode.cover_art_url;
   byId('bar-image').src = episode.cover_art_url;
-  // The server has already removed anything unsafe from this
-  byId('description-full-text').innerHTML = episode.description;
+  byId('description-full-text').replaceChildren();
   byId('chapter-name').textContent = '';
   showChapters();
-  document.title = `${episode.artist} - ${episode.name}`;
-  showRows();
+  showTitle();
+  markEpisodes();
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: episode.name,
@@ -277,9 +341,13 @@ function showEpisode(episode) {
   }
 }
 
-function createRow(episode, index) {
+// The podcast that is picked on the Episodes page. It is in the address, so reloading keeps it
+const shownPodcast = () => new URLSearchParams(window.location.search).get('podcast') || '';
+
+function createRow(episode) {
   const row = document.createElement('button');
   row.className = 'row';
+  row.dataset.episode = episode.id;
   const image = document.createElement('img');
   image.loading = 'lazy';
   image.alt = '';
@@ -295,63 +363,76 @@ function createRow(episode, index) {
     text.append(line);
   }
   row.append(image, text, tag);
-  row.addEventListener('click', () => {
-    if (index === current && ready) {
-      togglePlay();
-    } else {
-      loadEpisode(index, true);
-    }
-  });
+  row.addEventListener('click', () => pickEpisode(episode.id, shownPodcast()));
   return row;
 }
 
-// Hidden episodes are also skipped when one episode runs into the next
-function showRows() {
-  const hidePlayed = byId('hide-played').checked;
-  episodes.forEach((episode, index) => {
-    const row = rows[index];
-    const isCurrent = index === current;
-    row.hidden = Boolean((podcast && episode.artist !== podcast) || (hidePlayed && episode.played));
-    row.classList.toggle('current', isCurrent);
-    row.querySelector('.row-tag').textContent = isCurrent && !audio.paused ? 'Playing' : episode.played ? 'Played' : '';
-  });
-  byId('no-episodes').hidden = rows.some((row) => !row.hidden);
-  for (const chip of byId('podcast-filters').children) {
-    chip.setAttribute('aria-pressed', chip.dataset.podcast === podcast);
+// Only on the Episodes page
+function showEpisodeList() {
+  const list = byId('song-list');
+  if (list) {
+    const podcast = shownPodcast();
+    const shown = episodes.filter((episode) => !isHidden(episode, podcast));
+    // Rebuilding would lose the keyboard's place, so only do it if something changed
+    const key = JSON.stringify(shown.map((episode) => [episode.id, episode.length, episode.cover_art_url]));
+    if (list.dataset.key !== key) {
+      list.dataset.key = key;
+      list.replaceChildren(...shown.map(createRow));
+    }
+    byId('no-episodes').hidden = shown.length > 0;
+    for (const chip of byId('podcast-filters').children) {
+      chip.setAttribute('aria-pressed', chip.dataset.podcast === podcast);
+    }
   }
+  markEpisodes();
 }
 
-function connectFilters() {
-  const hidePlayed = byId('hide-played');
-  hidePlayed.checked = localStorage.getItem(HIDE_PLAYED_KEY) === '1';
-  hidePlayed.addEventListener('change', () => {
-    localStorage.setItem(HIDE_PLAYED_KEY, hidePlayed.checked ? '1' : '0');
-    showRows();
+// Marks what is playing and played, on any page that lists episodes
+function markEpisodes() {
+  const byEpisodeId = new Map(episodes.map((episode) => [episode.id, episode]));
+  document.querySelectorAll('[data-episode]').forEach((row) => {
+    const id = Number(row.dataset.episode);
+    const isCurrent = id === current?.id;
+    row.classList.toggle('current', isCurrent);
+    if (!byEpisodeId.has(id)) return;
+    row.querySelector('.row-tag').textContent = isCurrent && !audio.paused ? 'Playing' : byEpisodeId.get(id).played ? 'Played' : '';
+  });
+}
+
+function setUpEpisodeList() {
+  if (!byId('song-list')) return;
+  const checkbox = byId('hide-played');
+  checkbox.checked = hidePlayed;
+  checkbox.addEventListener('change', () => {
+    hidePlayed = checkbox.checked;
+    localStorage.setItem(HIDE_PLAYED_KEY, hidePlayed ? '1' : '0');
+    showEpisodeList();
   });
   for (const chip of byId('podcast-filters').children) {
     chip.addEventListener('click', () => {
-      podcast = chip.dataset.podcast;
-      // Keeps the choice after a reload, without leaving the page and stopping playback
-      history.replaceState(null, '', podcast ? `?podcast=${encodeURIComponent(podcast)}` : window.location.pathname);
-      showRows();
+      const podcast = chip.dataset.podcast;
+      history.replaceState(history.state, '', podcast ? `?podcast=${encodeURIComponent(podcast)}` : window.location.pathname);
+      shownPage = window.location.pathname + window.location.search;
+      showEpisodeList();
     });
   }
+  showEpisodeList();
 }
 
-// The big player is part of the page's history, so a phone's back button closes it
-// instead of leaving the page and stopping playback
+// The big player is part of the history, so a phone's back button closes it
 function showView() {
-  const open = window.location.hash === '#player' && current !== -1;
+  const open = window.location.hash === '#player' && Boolean(current);
   byId('player-view').hidden = !open;
-  byId('episodes-view').hidden = open;
-  window.scrollTo(0, 0);
+  byId('page').hidden = open;
 }
 
 function togglePlayerView() {
   if (window.location.hash === '#player') {
     history.back();
   } else {
-    window.location.hash = 'player';
+    pushPage('#player');
+    showView();
+    window.scrollTo(0, 0);
   }
 }
 
@@ -421,7 +502,6 @@ function connectButtons() {
     seeking = false;
     seekTo(Number(bar.value));
   });
-  window.addEventListener('hashchange', showView);
 }
 
 // Lock screen, headphones and media keys
@@ -445,17 +525,7 @@ function connectMediaSession() {
   }
 }
 
-rows = episodes.map(createRow);
-byId('song-list').append(...rows);
-connectFilters();
-showRows();
-if (episodes.length) {
-  restoreSpeed();
-  connectAudio();
-  connectButtons();
-  connectMediaSession();
-  // Home links straight to an episode. Otherwise start at the top of the list
-  const picked = episodes.findIndex((episode) => String(episode.id) === pageOptions.get('episode'));
-  loadEpisode(picked === -1 ? Math.max(findEpisode(0, 1), 0) : picked, picked !== -1);
-  showView();
-}
+restoreSpeed();
+connectAudio();
+connectButtons();
+connectMediaSession();

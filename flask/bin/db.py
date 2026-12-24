@@ -311,6 +311,12 @@ def getCurrentTimeDB(db_file, episode_id):
     con.close()
     return current_time_get
 
+def getDescriptionDB(db_file, episode_id):
+    con = sqlite3.connect(db_file)
+    result = con.execute("SELECT episode_description FROM episodes WHERE episode_id=?", (episode_id,)).fetchone()
+    con.close()
+    return (result and result[0]) or ""
+
 def getChaptersDB(db_file, episode_id):
     con = sqlite3.connect(db_file)
     cur = con.cursor()

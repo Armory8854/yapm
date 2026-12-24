@@ -62,39 +62,13 @@
     <h2>Import and export</h2>
     <p class="quiet">Move your podcast list to or from another app with an OPML file.</p>
     <div class="buttons">
-      <a class="button" href="/opml-export">Export</a>
+      <a class="button" href="/opml-export" data-full-load>Export</a>
       <form method="POST" action="/opml-import" enctype="multipart/form-data">
-        <input class="visually-hidden" type="file" id="uploaded_opml_file" name="uploaded_opml_file" accept=".opml,.xml,text/xml" onchange="this.form.submit()">
+        <input class="visually-hidden" type="file" id="uploaded_opml_file" name="uploaded_opml_file" accept=".opml,.xml,text/xml" onchange="this.form.requestSubmit()">
         <label class="button" for="uploaded_opml_file">Import</label>
       </form>
     </div>
   </section>
-  <form method="POST" action="/logout"><button class="button">Log out</button></form>
+  <form method="POST" action="/logout" data-full-load><button class="button">Log out</button></form>
 </div>
-<script>
-  const all = document.getElementById('download_all');
-  const max = document.getElementById('max_downloads');
-  const showMax = () => { document.getElementById('max-downloads-setting').hidden = all.checked; };
-  all.addEventListener('change', showMax);
-  showMax();
-  // The number is only for "Newest", and Save only shows once something changed
-  document.querySelectorAll('.limit').forEach((form) => {
-    const number = form.elements.limit;
-    const save = form.querySelector('button');
-    const showNumber = () => {
-      number.hidden = form.elements.choice.value !== 'some';
-      number.disabled = number.hidden;
-    };
-    save.hidden = true;
-    for (const name of ['input', 'change']) {
-      form.addEventListener(name, () => { showNumber(); save.hidden = false; });
-    }
-    showNumber();
-  });
-  document.querySelectorAll('[data-step]').forEach((button) => {
-    button.addEventListener('click', () => {
-      max.value = Math.max(1, (Number(max.value) || 1) + Number(button.dataset.step));
-    });
-  });
-</script>
 {% endblock %}

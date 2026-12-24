@@ -22,12 +22,58 @@
     </nav>
     {% endif %}
   </header>
-  <main>
+  <main class="page" id="page" tabindex="-1">
     {% for category, message in get_flashed_messages(with_categories=true) %}
     <p class="notice {{ category }}" role="status">{{ message }}</p>
     {% endfor %}
     {% block content %}{% endblock %}
   </main>
-  {% block after %}{% endblock %}
+  {% if session.get("logged_in") %}
+  {# Everything below stays in place while pages.js swaps the page above it, so audio keeps playing #}
+  <section class="page" id="player-view" aria-label="Now playing" hidden>
+    <button class="link-button" id="close-player">Close</button>
+    <div class="player-columns">
+      <img id="song-image" alt="Cover art">
+      <div class="player-details">
+        <p class="quiet" id="song-meta"></p>
+        <h1 id="song-title"></h1>
+        <div class="buttons">
+          <button class="button" id="previous-episode">Previous episode</button>
+          <button class="button" id="next-episode">Next episode</button>
+          <label class="speed">Speed
+            <select id="speed-select">
+              <option value="1">1x</option>
+              <option value="1.1">1.1x</option>
+              <option value="1.25">1.25x</option>
+              <option value="1.5">1.5x</option>
+            </select>
+          </label>
+        </div>
+        <h2>Chapters</h2>
+        <div id="chapter-list"></div>
+        <p class="quiet" id="no-chapters">This episode has no chapters.</p>
+        <h2>About this episode</h2>
+        <div id="description-full-text"></div>
+      </div>
+    </div>
+  </section>
+  <section class="player-bar" id="player-bar" aria-label="Player" hidden>
+    <input type="range" id="progress-bar" aria-label="Position" min="0" max="1" step="1" value="0">
+    <div class="player-controls">
+      <button class="now" id="open-player" aria-label="Show the episode that is playing">
+        <img id="bar-image" alt="">
+        <span class="row-text">
+          <span class="row-title" id="bar-title"></span>
+          <span class="row-meta"><span id="current-time"></span> / <span id="total-time"></span> <span id="chapter-name" role="status"></span></span>
+        </span>
+      </button>
+      <button class="round" id="skip-backward" aria-label="Back 30 seconds">−30</button>
+      <button class="round play" id="toggle-play" aria-label="Play"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M8 5v14l11-7z"/></svg></button>
+      <button class="round" id="skip-forward" aria-label="Forward 30 seconds">+30</button>
+    </div>
+  </section>
+  <script src="{{ url_for('static', filename='js/media-player.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/pages.js') }}"></script>
+  {% endif %}
 </body>
 </html>
