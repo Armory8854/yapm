@@ -1,3 +1,4 @@
+import gevent
 import requests
 import os
 import time
@@ -23,10 +24,7 @@ CONTENT_TYPE_EXTENSIONS = {
 }
 
 def pathCreator(desired_path):
-    if not os.path.exists(desired_path):
-        os.makedirs(desired_path)
-    else:
-        print(desired_path, " Exists")
+    os.makedirs(desired_path, exist_ok=True)
 
 def fileChecker(desired_file):
     if os.path.isfile(desired_file):
@@ -66,7 +64,7 @@ def episodeBaseName(episode_title, episode_date):
     return str(episode_date + "-" + sanitizeNames(episode_title))
 
 ## Saves the episode as is. Returns the saved file path, or None if it failed
-def episodeDownload(podcast_dir, episode_title, episode_link, episode_date):
+def episodeDownload(podcast_dir, episode_title, episode_link, episode_date, episode_id):
     max_retries = 3
     retry_delay = 10
     base_path = str(podcast_dir + "/" + episodeBaseName(episode_title, episode_date))
@@ -75,8 +73,9 @@ def episodeDownload(podcast_dir, episode_title, episode_link, episode_date):
         if os.path.isfile(base_path + extension):
             print(f"{base_path + extension} is already downloaded")
             return base_path + extension
-    # Download to a temp name, so a half finished file is never seen as an episode
-    part_path = base_path + ".part"
+    # Download to a temp name, so a half finished file is never seen as an episode.
+    # The id keeps apart episodes with the same file name that download at the same time
+    part_path = f"{base_path}.{episode_id}.part"
     for attempt in range(1, max_retries + 1):
         try:
             pathCreator(podcast_dir)
@@ -90,6 +89,8 @@ def episodeDownload(podcast_dir, episode_title, episode_link, episode_date):
                 with open(part_path, "wb") as f:
                     for chunk in r.iter_content(chunk_size=1024 * 1024):
                         f.write(chunk)
+                        # Give the player and the other downloads a turn
+                        gevent.sleep(0)
             os.replace(part_path, file_path)
             return file_path
         # Covers requests errors as well as disk errors
