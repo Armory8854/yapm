@@ -1,72 +1,78 @@
-<!doctype html>
-<html lang="en">
-    <body>
-      {% include "header.html" %}
-	  <button class="button-style" id="hide-played">Hide Played</button>
-	  <div class="media-player-container">
-		<div id="player-left-column">
-	  	  <div id="player-left-top">
-	      <img id="song-image" src="" alt="Song Cover Art">
-	      <select id="speed-select">
-	        <option value="1">1x</option>
-	        <option value="1.1">1.1x</option>
-	        <option value="1.25">1.25x</option>
-	        <option value="1.5">1.5x</option>
-	      </select>
-	      <span id="song-title"></span>
-	      <div id="time">
-			<span id="current-time"></span>
-			<span id="total-time"></span>
-		  </div>
-		  <div id="chapters">
-			<span id="chapter-name"></span>
-		  </div>
-		  <div id="progress-bar-container">
-		    <div id="progress-bar"></div>
-		  </div>
-	    </div>
-	    <div id="player-left-bottom">
-	      <button class="button-style media-button" id="previous-episode"><span class="material-icons">skip_previous</span></button>
-	      <button class="button-style media-button" id="next-episode"><span class="material-icons">skip_next</span></button>
-		  <button class="button-style media-button" id="previous-chapter"><span class="material-symbols-outlined">first_page</span></button>
-		  <button class="button-style media-button" id="next-chapter"><span class="material-symbols-outlined">last_page</span></button>
-		  <button class="button-style media-button" id="skip-backward"><span class="material-symbols-outlined">fast_rewind</span></button>
-		  <button class="button-style media-button" id="skip-forward"><span class="material-symbols-outlined">fast_forward</span></button>
-	      <button class="button-style media-button" id="toggle-play"><span class="material-icons">play_arrow</span><span class="material-icons">pause</span></button>
-	    </div>
-	  </div>
-	  <div id="player-right-column">
-	    <div id="playlist">
-		  <div id="playlist-labels">
-			<p>Podcast</p>
-			<p>Title</p>
-			<p>Played</p>
-		  </div>
-	      <div id="song-list"></div>
-	    </div>
-	  </div>
+{% extends "base.html" %}
+{% block title %}Episodes - YAPM{% endblock %}
+{% block content %}
+<div id="episodes-view">
+  <h1>Episodes</h1>
+  <div class="chips" id="podcast-filters">
+    <button class="chip" data-podcast="">All</button>
+    {% for title in podcast_titles %}<button class="chip" data-podcast="{{ title }}">{{ title }}</button>
+    {% endfor %}
   </div>
-  <div id="podcast-description">
-	<h1 class="description-headline">Description</h1>
-	<div id="description-full-text"></div>
+  <label class="check"><input type="checkbox" id="hide-played">Hide played</label>
+  <div class="list" id="song-list"></div>
+  <p class="quiet" id="no-episodes" hidden>No episodes to show.</p>
+</div>
+<div id="player-view" hidden>
+  <button class="link-button" id="close-player">Back to episodes</button>
+  <div class="player-columns">
+    <img id="song-image" alt="Cover art">
+    <div class="player-details">
+      <p class="quiet" id="song-meta"></p>
+      <h1 id="song-title"></h1>
+      <div class="buttons">
+        <button class="button" id="previous-episode">Previous episode</button>
+        <button class="button" id="next-episode">Next episode</button>
+        <label class="speed">Speed
+          <select id="speed-select">
+            <option value="1">1x</option>
+            <option value="1.1">1.1x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+          </select>
+        </label>
+      </div>
+      <h2>Chapters</h2>
+      <div id="chapter-list"></div>
+      <p class="quiet" id="no-chapters">This episode has no chapters.</p>
+      <h2>About this episode</h2>
+      <div id="description-full-text"></div>
+    </div>
   </div>
-      <script>
-		var songs = [
-	 	   {% for podcast in podcasts %}
-	  	    {
-				"id": {{ podcast[12]|tojson }},
-				"name": {{ podcast[2]|tojson }},
-				"artist": {{ podcast[0]|tojson }},
-				"album": {{ podcast[0]|tojson }},
-				"url": {{ podcast[8]|urlencode|tojson }},
-				"cover_art_url": {{ podcast[4]|urlencode|tojson }},
-				"date": {{ podcast[3]|tojson }},
-				"description": {{ podcast[5]|tojson }},
-				"played": {{ podcast[9]|tojson }}
-	    	}{% if not loop.last %},{% endif %}
-	    	{% endfor %}
-		];
-      </script>
-      <script src="{{ media_player_url }}"></script>
-    </body>
-</html>
+</div>
+{% endblock %}
+{% block after %}
+<section class="player-bar" id="player-bar" aria-label="Player" hidden>
+  <input type="range" id="progress-bar" aria-label="Position" min="0" max="1" step="1" value="0">
+  <div class="player-controls">
+    <button class="now" id="open-player" aria-label="Show the episode that is playing">
+      <img id="bar-image" alt="">
+      <span class="row-text">
+        <span class="row-title" id="bar-title"></span>
+        <span class="row-meta"><span id="current-time"></span> / <span id="total-time"></span> <span id="chapter-name" role="status"></span></span>
+      </span>
+    </button>
+    <button class="round" id="skip-backward" aria-label="Back 30 seconds">−30</button>
+    <button class="round play" id="toggle-play" aria-label="Play"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path id="play-icon" d="M8 5v14l11-7z"/></svg></button>
+    <button class="round" id="skip-forward" aria-label="Forward 30 seconds">+30</button>
+  </div>
+</section>
+<script>
+  const songs = [
+    {% for podcast in podcasts %}
+    {
+      "id": {{ podcast[12]|tojson }},
+      "name": {{ podcast[2]|tojson }},
+      "artist": {{ podcast[0]|tojson }},
+      "url": {{ ("/" + podcast[8])|urlencode|tojson }},
+      "cover_art_url": {{ ("/" + podcast[4])|urlencode|tojson }},
+      "date": {{ podcast[3]|tojson }},
+      "date_text": {{ podcast[3]|episode_date|tojson }},
+      "description": {{ podcast[5]|tojson }},
+      "played": {{ podcast[9]|tojson }},
+      "length": {{ podcast[13]|tojson }}
+    }{% if not loop.last %},{% endif %}
+    {% endfor %}
+  ];
+</script>
+<script src="{{ url_for('static', filename='js/media-player.js') }}"></script>
+{% endblock %}

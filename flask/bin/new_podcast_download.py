@@ -5,6 +5,7 @@ from gevent.pool import Pool
 from .parser import dictCreation, urlPagination
 from .db import insertEntry, downloadSearch, gatherPodcastSources, gatherSettings, podcastDownloaded
 from .downloader import episodeDownload
+from .episode_extras import saveEpisodeExtras
 from .ntfy import ntfyMessage, ntfyDownloadFinished, ntfyDownloadFailed
 
 # More than this mostly makes a Raspberry Pi's SD card the bottleneck
@@ -32,6 +33,7 @@ def newPodcastDLDB(db_file, settings_dict, urls):
                 episode_link, episode_title, episode_date, episode_description, episode_chapters = dictCreation(entry, i)
                 # The file path is not known until the episode is downloaded
                 insertEntry(db_file, podcast_title, episode_link, episode_title, episode_date, podcast_image, episode_description, "", episode_chapters)
+                saveEpisodeExtras(db_file, podcast_title, episode_title, episode_date, entry)
         except Exception as e:
             print(f"Could not update feed {url}: {e!r}")
 

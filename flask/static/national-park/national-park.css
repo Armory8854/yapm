@@ -2,7 +2,7 @@
 @font-face {
 	font-family: National Park ;
 	font-style: normal;
-	font-weight: 400;
+	font-weight: 200 800;
 	src: local("National Park Variable"), local("NationalPark-Variable"), url(national-park-variable.woff2) format("woff2");
 }
 

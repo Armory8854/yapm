@@ -1,13 +1,14 @@
 import threading
 import time
 import traceback
+from datetime import date
 import nh3
 import schedule
 from flask import Flask, render_template, request, url_for, flash, redirect, send_file, request, jsonify
 from bin.auth import initAuth
 from bin.new_podcast_download import downloadNewFunction
 from bin.new_podcast_source import newPodcastSource
-from bin.db import initDB, gatherSettings, updateDB, gatherDownloadedPodcasts, removePodcastSource, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB
+from bin.db import initDB, gatherSettings, updateDB, gatherDownloadedPodcasts, removePodcastSource, gatherPodcastSources, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, countUnplayed
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import searchForPodcasts
 from bin.restore import syncOPML, restoreFromDisk
@@ -45,63 +46,87 @@ def create_app():
     def backgroundDownload(wait=False):
         threading.Thread(target=safeDownload, kwargs={"wait": wait}, daemon=True).start()
 
+    # Returns False if the feed can't be used, instead of showing an error page
+    def addSource(podcast_url):
+        try:
+            podcast_title = newPodcastSource(db_file, podcast_url)
+        except Exception:
+            traceback.print_exc()
+            flash("Could not read that feed. Check that it is a podcast RSS link.", "error")
+            return False
+        exportToOPML(db_file, opml_file)
+        backgroundDownload(wait=True)
+        flash(f"Added {podcast_title}. Its episodes show up once they are downloaded.")
+        return True
+
+    @app.template_filter("episode_date")
+    def episodeDate(value):
+        try:
+            parsed = date.fromisoformat(value)
+        except (TypeError, ValueError):
+            return value or ""
+        text = f"{parsed:%b} {parsed.day}"
+        return text if parsed.year == date.today().year else f"{text}, {parsed.year}"
+
     def downloadSchedule():
         schedule.every().hour.do(safeDownload)
 
     @app.route("/")
     def index(name=None):
         meta_dict = indexMetaGathering(db_file)
-        css_url = url_for('static', filename='styles.css')
-        return render_template('index.html', name=name, css_url=css_url, meta_dict=meta_dict)
+        latest = sorted(gatherDownloadedPodcasts(db_file), key=lambda row: row[3] or "", reverse=True)[:6]
+        return render_template('index.html', meta_dict=meta_dict, unplayed=countUnplayed(db_file), latest=latest)
 
     @app.route("/settings")
     def settings(name=None):
         settings_dict = gatherSettings(db_file)
-        print(settings_dict)
-        css_url = url_for('static', filename='styles.css')
-        return render_template('settings.html', name=name, css_url=css_url, settings=settings_dict)
+        podcast_titles = gatherPodcastSources(db_file)[0]
+        return render_template('settings.html', settings=settings_dict, podcast_titles=podcast_titles)
 
     # Post and get could be used here for searching and indexing
     @app.route("/search")
     def search(name=None):
-        css_url = url_for('static', filename='styles.css')
-        return render_template('search.html', name=name, css_url=css_url)
+        return render_template('search.html')
 
     @app.route("/search-index", methods=["POST"])
     def search_index(name=None):
-        css_url = url_for('static', filename='styles.css')
-        rfg = request.form.get
-        search_term = rfg('search-index')
-        search_list = searchForPodcasts(search_term) 
-        return render_template('search.html', name=name, css_url=css_url, search_list=search_list)
+        search_term = request.form.get('search-index', '').strip()
+        if search_term.lower().startswith(("http://", "https://")):
+            return redirect(url_for('index' if addSource(search_term) else 'search'))
+        search_list = []
+        try:
+            search_list = searchForPodcasts(search_term)
+        except Exception:
+            traceback.print_exc()
+            flash("Search is not working right now. You can still paste an RSS link.", "error")
+        subscribed = gatherPodcastSources(db_file)[2]
+        return render_template('search.html', search_term=search_term, search_list=search_list, subscribed=subscribed)
 
     @app.route("/podcasts")
     def podcasts(name=None):
         # Descriptions are shown as HTML, so strip anything that could run code
         downloaded_podcasts = [row[:5] + (nh3.clean(row[5] or ""),) + row[6:] for row in gatherDownloadedPodcasts(db_file)]
-        css_url = url_for('static', filename='styles.css')
-        media_player_url = url_for('static', filename='js/media-player.js')
-        podcast_dir = gatherSettings(db_file)['download_dir']
-        ntfy_url = gatherSettings(db_file)['ntfy_url']
-        print(downloaded_podcasts)
-        return render_template('podcasts.html', podcasts=downloaded_podcasts, css_url=css_url, media_player_url=media_player_url, podcast_dir=podcast_dir, ntfy_url=ntfy_url)
+        podcast_titles = gatherPodcastSources(db_file)[0]
+        return render_template('podcasts.html', podcasts=downloaded_podcasts, podcast_titles=podcast_titles)
 
     # Could get a GET request to change how settings are queried
     # Not as urgent though compared to other sections
     @app.route("/settings-update", methods=[ 'POST' ])
     def settings_update(name=None):
         rfg = request.form.get
-        max_downloads = rfg('max_downloads')
-        download_all = rfg('download_all')
-        download_dir = rfg('download_dir')
-        ntfy_url = rfg('ntfy_url')
+        max_downloads = max(rfg('max_downloads', 1, type=int), 1)
+        # A checkbox is only sent when it is checked
+        download_all = 1 if rfg('download_all') else 0
+        download_dir = rfg('download_dir', '').strip().rstrip("/") or "static/podcasts"
+        ntfy_url = rfg('ntfy_url', '').strip().rstrip("/")
+        flash("Settings saved.")
         updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url)
         return redirect(url_for('settings'))
 
     @app.route("/download-new", methods=["POST"])
     def download_new(name=None):
         backgroundDownload()
-        flash("Checking for new episodes. They show up under Podcasts once downloaded.")
+        flash("Checking for new episodes. They show up here once they are downloaded.")
         return redirect(url_for('index'))
 
     @app.route("/episode-played",methods=['POST'])
@@ -131,17 +156,15 @@ def create_app():
     @app.route("/new-source",methods=['POST'])
     def new_source(name=None):
         new_podcast_source = request.form.get('podcast-rss-entry')
-        newPodcastSource(db_file, new_podcast_source)
-        exportToOPML(db_file, opml_file)
-        backgroundDownload(wait=True)
-        return redirect(url_for('index'))
+        return redirect(url_for('index' if addSource(new_podcast_source) else 'search'))
 
     @app.route("/remove-source",methods=['POST'])
     def remove_source(name=None):
         remove_podcast_source = request.form.get('podcast-source-removal')
         removePodcastSource(db_file, remove_podcast_source)
         exportToOPML(db_file, opml_file)
-        return redirect(url_for('index'))
+        flash(f"Removed {remove_podcast_source}.")
+        return redirect(url_for('settings'))
 
     # I need to compbine opml export & import
     # Export could be a GET request
@@ -157,9 +180,15 @@ def create_app():
         # Keep our own subscriptions file safe in case the upload is broken
         upload_path = opml_file + ".upload"
         uploaded_opml_file.save(upload_path)
-        importOPML(db_file, upload_path)
+        try:
+            importOPML(db_file, upload_path)
+        except Exception:
+            traceback.print_exc()
+            flash("Could not read that file. It needs to be an OPML export from a podcast app.", "error")
+            return redirect(url_for('settings'))
         exportToOPML(db_file, opml_file)
         backgroundDownload(wait=True)
+        flash("Podcasts imported. Their episodes show up once they are downloaded.")
         return redirect(url_for('index'))
 
     # Future proofing this for any possible future additions

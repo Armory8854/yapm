@@ -25,6 +25,7 @@ init_episodes_command = """ CREATE TABLE IF NOT EXISTS episodes(
     current_progress INT,
     episode_chapters BLOB,
     episode_id INTEGER PRIMARY KEY,
+    episode_length INTEGER,
     UNIQUE(podcast_title, episode_title, episode_date),
     FOREIGN KEY(podcast_title) REFERENCES podcasts(podcast_title)
 );"""
@@ -60,6 +61,15 @@ def migrateEpisodes(db_file):
     finally:
         # Closing without a commit rolls everything back
         con.close()
+
+## Upgrades databases from before episode lengths were saved
+def addEpisodeLength(db_file):
+    con = sqlite3.connect(db_file)
+    columns = [row[1] for row in con.execute("PRAGMA table_info(episodes);")]
+    if "episode_length" not in columns:
+        con.execute("ALTER TABLE episodes ADD COLUMN episode_length INTEGER")
+        con.commit()
+    con.close()
 
 ## The init DB for first runs / testing purposes
 def initDB(db_file):
@@ -116,6 +126,7 @@ def initDB(db_file):
     else:
         print("DB ALREADY EXISTS")
         migrateEpisodes(db_file)
+        addEpisodeLength(db_file)
 
 # New Podcast functions #
 ## Inserts new *EPISODES* into the PODCAST table
@@ -124,6 +135,12 @@ def insertEntry(db_file, podcast_title, episode_link, episode_title, episode_dat
     command = "INSERT OR IGNORE INTO episodes(podcast_title, episode_link, episode_title, episode_date, episode_image, episode_description, file_path, episode_played, downloaded, current_progress, episode_chapters) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     values = podcast_title, episode_link, episode_title, episode_date, episode_image, str(episode_description), str(file_path), "0", "0", "0", episode_chapters
     executeDB(db_file, command, values)
+
+## None keeps what is already saved
+def updateEpisodeExtras(db_file, podcast_title, episode_title, episode_date, episode_length, episode_image):
+    command = """UPDATE episodes SET episode_length=COALESCE(?, episode_length), episode_image=COALESCE(?, episode_image)
+        WHERE podcast_title=? AND episode_title=? AND episode_date=?"""
+    executeDB(db_file, command, (episode_length, episode_image, podcast_title, episode_title, episode_date))
 
 ## Checks for new possible downloads    
 def downloadSearch(db_file):
@@ -267,6 +284,13 @@ def getChaptersDB(db_file, episode_id):
         print(result)
     con.close()
     return result
+
+## How many downloaded episodes of each podcast have not been played
+def countUnplayed(db_file):
+    con = sqlite3.connect(db_file)
+    rows = con.execute("SELECT podcast_title, COUNT(*) FROM episodes WHERE downloaded=1 AND episode_played=0 GROUP BY podcast_title;").fetchall()
+    con.close()
+    return dict(rows)
 
 # Settings #
 ## Gather all settings as a dictionary for use anywhere

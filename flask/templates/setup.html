@@ -1,17 +1,15 @@
-<!doctype html>
-<html lang="en">
-    <body>
-      {% include "header.html" %}
-      <form class="login-form" method="POST" action="/setup">
-        <h2>Create your login</h2>
-        {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
-        <label for="username">Username</label>
-        <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" required autofocus>
-        <label for="password">Password (at least 10 characters)</label>
-        <input type="password" id="password" name="password" autocomplete="new-password" minlength="10" required>
-        <label for="password-repeat">Repeat password</label>
-        <input type="password" id="password-repeat" name="password-repeat" autocomplete="new-password" minlength="10" required>
-        <input class="button-style" type="submit" value="Create login">
-      </form>
-    </body>
-</html>
+{% extends "base.html" %}
+{% block title %}Create your login - YAPM{% endblock %}
+{% block content %}
+<form class="login-form panel" method="POST" action="/setup">
+  <h1>Create your login</h1>
+  {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
+  <label class="field-label" for="username">Username</label>
+  <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" required autofocus>
+  <label class="field-label" for="password">Password (at least 10 characters)</label>
+  <input type="password" id="password" name="password" autocomplete="new-password" minlength="10" required>
+  <label class="field-label" for="password-repeat">Repeat password</label>
+  <input type="password" id="password-repeat" name="password-repeat" autocomplete="new-password" minlength="10" required>
+  <input class="button primary" type="submit" value="Create login">
+</form>
+{% endblock %}

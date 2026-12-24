@@ -1,15 +1,13 @@
-<!doctype html>
-<html lang="en">
-    <body>
-      {% include "header.html" %}
-      <form class="login-form" method="POST" action="/login">
-        <h2>Log in</h2>
-        {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
-        <label for="username">Username</label>
-        <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" required autofocus>
-        <label for="password">Password</label>
-        <input type="password" id="password" name="password" autocomplete="current-password" required>
-        <input class="button-style" type="submit" value="Log in">
-      </form>
-    </body>
-</html>
+{% extends "base.html" %}
+{% block title %}Log in - YAPM{% endblock %}
+{% block content %}
+<form class="login-form panel" method="POST" action="/login">
+  <h1>Log in</h1>
+  {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
+  <label class="field-label" for="username">Username</label>
+  <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" required autofocus>
+  <label class="field-label" for="password">Password</label>
+  <input type="password" id="password" name="password" autocomplete="current-password" required>
+  <input class="button primary" type="submit" value="Log in">
+</form>
+{% endblock %}

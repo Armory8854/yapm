@@ -1,81 +1,37 @@
-<!doctype html>
-<html lang="en">
-    <body>
-      {% include "header.html" %}
-      {% for message in get_flashed_messages() %}
-      <p class="notice" role="status">{{ message }}</p>
-      {% endfor %}
-      <form class="inline-form" method="POST" action="/download-new"><button class="button-style">Download New Podcasts</button></form>
-      <button class="button-style" onClick="openDialog()">Add New Podcasts</button>
-	  <button class="button-style" onClick="openRemove()">Remove Podcasts</button>
-	  <button class="button-style" onClick="location.href='/opml-export'">OPML Export</button>
-	  <button class="button-style" onClick="openImport()">OPML Import</button>
-	  <dialog id="opml-import-popup">
-		<form method="POST" action="/opml-import" enctype="multipart/form-data">
-			<input type="file" name="uploaded_opml_file">
-			<br>
-			<button onClick="closeImport()">Submit</button>
-	  	</form>
-	  </dialog>
-      <dialog id="podcast-popup">
-		<form action="/new-source" method="POST">
-	 		<label for="podcast-rss-entry">Enter RSS URL:</label>
-	  		<input type="text" id="podcast-rss-entry" name="podcast-rss-entry">
-	  		<br>
-	  		<button onClick="closeDialog()">Submit</button>
-		</form>
-      </dialog>
-	  <dialog id="removal-popup">
-		<form action="/remove-source" method="POST">
-		<label for="podcast-source-removal">Select Podcast To Remove</label>
-			<select for="podcast-source-removal" name="podcast-source-removal">
-				{% for podcast in meta_dict %} 
-				<option value="{{ podcast.title }}">{{ podcast.title }}</option>
-				{% endfor %}
-			</select>
-			<br>
-			<button onClick="closeRemove()">Submit</button>
-			<button onClick="closeRemove()">Close</button>
-		</form>
-	</dialog>
-    <div class="home-grid">
-	{% for podcast in meta_dict %}
-	<div class="home-grid-item">
-	  <img class="podcast-image" src="{{ podcast.image }}">
-	  <p class="podcast-title"><a href="podcasts?podcast={{ podcast.title|urlencode }}">{{ podcast.title }}</a></p>
-	</div>
-	{% endfor %}
-      </div>
-    </body>
-    <script>
-    function openDialog() {
-	var dialog = document.getElementById("podcast-popup");
-	dialog.showModal();
-    }
-
-    function closeDialog() {
-	var dialog = document.getElementById("podcast-popup");
-	dialog.close(); 
-	}
-
-	function openRemove() {
-		var dialog = document.getElementById("removal-popup");
-		dialog.showModal();
-	}
-
-	function closeRemove() {
-		var dialog = document.getElementById("removal-popup");
-		dialog.close()
-	}
-
-	function openImport() {
-		var dialog = document.getElementById("opml-import-popup")
-		dialog.showModal()
-	}
-	function closeImport() {
-		var dialog = document.getElementById("opml-import-popup")
-		dialog.showModal()
-	}
-
-    </script>
-</html>
+{% extends "base.html" %}
+{% block content %}
+<div class="heading">
+  <h1>Your podcasts</h1>
+  <div class="buttons">
+    <form method="POST" action="/download-new"><button class="button">Check for episodes</button></form>
+    <a class="button primary" href="/search">Add podcast</a>
+  </div>
+</div>
+{% if not meta_dict %}
+<p class="quiet">Nothing here yet. Add a podcast, or import your list from another app in <a href="/settings">Settings</a>.</p>
+{% endif %}
+<div class="shows">
+  {% for podcast in meta_dict %}
+  <a class="show" href="/podcasts?podcast={{ podcast.title|urlencode }}">
+    <img src="/{{ podcast.image|urlencode }}" alt="">
+    <span class="show-title">{{ podcast.title }}</span>
+    <span class="show-count">{{ unplayed.get(podcast.title, 0) }} unplayed</span>
+  </a>
+  {% endfor %}
+</div>
+{% if latest %}
+<h2>Latest episodes</h2>
+<div class="list">
+  {% for episode in latest %}
+  <a class="row" href="/podcasts?episode={{ episode[12] }}">
+    <img src="/{{ episode[4]|urlencode }}" alt="">
+    <span class="row-text">
+      <span class="row-title">{{ episode[2] }}</span>
+      <span class="row-meta">{{ episode[0] }} · {{ episode[3]|episode_date }}{% if episode[13] %} · {{ [(episode[13] / 60)|round|int, 1]|max }} min{% endif %}</span>
+    </span>
+    <span class="row-tag">{% if episode[9] %}Played{% endif %}</span>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

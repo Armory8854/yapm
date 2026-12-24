@@ -1,32 +1,31 @@
-<!doctype html>
-<html lang="en">
-    <body>
-      {% include "header.html" %}
-      <div id="search-form-div">
-        <form id="search-form" method="POST" action="/search-index">
-          <label id="search-form-label" for="search-index">Enter Podcast Title</label>
-          <input type="text" id="search-index" name="search-index">
-          <input class="button-style" type="submit" value="Search">
-        </form>
-      </div>
-      <div id="search-results">
-        <div id="search-list"></div>
-          {% for result in search_list %}
-          <div class="search-result">
-            <div class="search-left-column">
-              <h2>{{ result['title'] }}</h2>
-              <img class="search-image" src="{{ result['feed_image'] }}" alt="{{ result['title'] }}">
-            </div>
-            <div class="search-right-column">
-              <p>{{ result['feed_description'] }}</p>
-              <form method="POST" action="/new-source">
-                <input type="hidden" name="podcast-rss-entry" value="{{ result['feed_url'] }}">
-                <input class="button-style" type="submit" value="Add Podcast"> 
-              </form>
-            </div>
-          </div>
-          {% endfor %}
-        </div>
-      </div>
-    </body>
-</html>
+{% extends "base.html" %}
+{% block title %}Add a podcast - YAPM{% endblock %}
+{% block content %}
+<h1>Add a podcast</h1>
+<form method="POST" action="/search-index">
+  <label class="field-label" for="search-index">Podcast name or RSS link</label>
+  <div class="search-box">
+    <input type="text" id="search-index" name="search-index" value="{{ search_term or '' }}" autocapitalize="none" required>
+    <button class="button primary">Search</button>
+  </div>
+</form>
+{% for result in search_list or [] %}
+<div class="result">
+  <img src="{{ result['feed_image'] }}" alt="" loading="lazy">
+  <div class="result-text">
+    <h2>{{ result['title'] }}</h2>
+    <p>{{ result['feed_description'] }}</p>
+  </div>
+  {% if result['feed_url'] in subscribed %}
+  <button class="button" disabled>Added</button>
+  {% else %}
+  <form method="POST" action="/new-source">
+    <input type="hidden" name="podcast-rss-entry" value="{{ result['feed_url'] }}">
+    <button class="button" aria-label="Add {{ result['title'] }}">Add</button>
+  </form>
+  {% endif %}
+</div>
+{% else %}
+{% if search_term %}<p class="quiet">No podcasts found for "{{ search_term }}".</p>{% endif %}
+{% endfor %}
+{% endblock %}
