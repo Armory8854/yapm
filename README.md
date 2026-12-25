@@ -68,7 +68,7 @@ Every episode in a podcast's feed is listed on the Episodes page. Episodes that 
 To only stream, set "Newest episodes to get" to 0 in Settings, or choose "None, only list" for a single podcast.
 
 # Supporting podcasts
-Podcasts with a support link in their feed get a **Support this podcast** button in the player and on the Episodes page. For the others, you can add a link yourself in Settings. If their episodes mention a Patreon, Ko-fi or Buy Me a Coffee page, Settings suggests it. YAPM only opens the page and never handles money.
+Podcasts with a support link in their feed get a **Support this podcast** button in the player and on the Episodes page. For the others, YAPM uses the Patreon, Ko-fi or Buy Me a Coffee page that at least half of their newest episodes mention. If a page is only mentioned now and then, Settings suggests it instead, because it may be a guest's. You can also set the link yourself in Settings. YAPM only opens the page and never handles money.
 
 # Listening on Android
 If playback stops about a minute after you lock your phone, Android is probably cutting off the browser's internet. In Android's settings, open your browser's battery usage, tap the words "Allow background usage" (not the switch) and choose **Unrestricted**. The names can differ between phones.

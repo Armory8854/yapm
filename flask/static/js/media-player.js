@@ -23,6 +23,8 @@ let current = null;         // the episode in the player
 let queue = '';             // the podcast to keep playing, empty for all of them
 let hidePlayed = localStorage.getItem(HIDE_PLAYED_KEY) === '1';
 let onlyDownloaded = localStorage.getItem(ONLY_DOWNLOADED_KEY) === '1';
+let oldestFirst = [];        // podcasts that are listed and played oldest first, '' for the list of all
+let pendingOrder = Promise.resolve();
 let downloading = new Set();  // ids of episodes that are on their way
 let pageTitle = document.title;
 let seeking = false;        // the progress bar is being dragged
@@ -129,7 +131,7 @@ function prepareNext() {
     upcoming = null;
     return;
   }
-  const next = findEpisode(currentIndex() + 1, 1);
+  const next = episodeAfter(1);
   if (!next || upcoming?.id === next.id) return;
   const prepared = { id: next.id, details: null };
   upcoming = prepared;
@@ -144,8 +146,11 @@ let latestRefresh = 0;
 async function refreshEpisodes() {
   const refresh = ++latestRefresh;
   try {
-    const found = await (await apiFetch('/episodes')).json();
+    // An order that was just changed has to be saved before asking for it
+    await pendingOrder;
+    const [found, order] = await Promise.all(['/episodes', '/oldest-first'].map(async (url) => (await apiFetch(url)).json()));
     if (refresh !== latestRefresh) return;
+    oldestFirst = order;
     // Something can finish here while the server is still answering
     const played = new Set(episodes.filter((episode) => episode.played).map((episode) => episode.id));
     for (const episode of found) episode.played = episode.played || played.has(episode.id) ? 1 : 0;
@@ -310,13 +315,19 @@ function findEpisode(start, direction) {
 
 const currentIndex = () => episodes.findIndex((episode) => episode.id === current.id);
 
+// 1 for the next episode and -1 for the previous one, in the order of the list that is playing
+function episodeAfter(direction) {
+  const step = oldestFirst.includes(queue) ? -direction : direction;
+  return findEpisode(currentIndex() + step, step);
+}
+
 function playNext() {
-  const next = findEpisode(currentIndex() + 1, 1) || findEpisode(0, 1);
+  const next = episodeAfter(1);
   if (next) loadEpisode(next, true);
 }
 
 function playPrevious() {
-  const previous = findEpisode(currentIndex() - 1, -1) || findEpisode(episodes.length - 1, -1);
+  const previous = episodeAfter(-1);
   if (previous) loadEpisode(previous, true);
 }
 
@@ -325,7 +336,7 @@ function episodeEnded() {
   save(current.id, { played: true });
   current.played = 1;
   playWhenReady = false;
-  const next = findEpisode(currentIndex() + 1, 1);
+  const next = episodeAfter(1);
   showEpisodeList();
   if (next) loadEpisode(next, true);
 }
@@ -532,6 +543,9 @@ function showEpisodeList() {
   if (list) {
     const podcast = shownPodcast();
     const matching = episodes.filter((episode) => !isHidden(episode, podcast) && (episode.downloaded || !onlyDownloaded));
+    const reversed = oldestFirst.includes(podcast);
+    if (reversed) matching.reverse();
+    byId('list-order').textContent = reversed ? '↑ Oldest first' : '↓ Newest first';
     // Whole feeds can be thousands of episodes, which is too much for a phone to show at once
     const shown = matching.slice(0, Number(list.dataset.limit) || LIST_STEP);
     byId('more-episodes').hidden = shown.length === matching.length;
@@ -551,8 +565,20 @@ function showEpisodeList() {
   markEpisodes();
 }
 
+function showUpNext() {
+  if (!current) return;
+  const next = episodeAfter(1);
+  byId('next-episode').hidden = !next;
+  byId('previous-episode').disabled = !episodeAfter(-1);
+  if (!next) return;
+  byId('next-title').textContent = next.name;
+  byId('next-meta').textContent = episodeDetails(next);
+  byId('next-image').src = next.cover_art_url;
+}
+
 // Marks what is playing and played, on any page that lists episodes
 function markEpisodes() {
+  showUpNext();
   const byEpisodeId = new Map(episodes.map((episode) => [episode.id, episode]));
   document.querySelectorAll('[data-episode]').forEach((row) => {
     const id = Number(row.dataset.episode);
@@ -583,6 +609,15 @@ function setUpEpisodeList() {
     onlyDownloaded = downloadedCheckbox.checked;
     localStorage.setItem(ONLY_DOWNLOADED_KEY, onlyDownloaded ? '1' : '0');
     showEpisodeList();
+  });
+  byId('list-order').addEventListener('click', () => {
+    const podcast = shownPodcast();
+    oldestFirst = oldestFirst.includes(podcast) ? oldestFirst.filter((other) => other !== podcast) : [...oldestFirst, podcast];
+    showEpisodeList();
+    pendingOrder = post('/oldest-first', { podcast, oldest_first: oldestFirst.includes(podcast) }).catch((error) => {
+      console.error(error);
+      showNotice('Could not save the order. Check your connection and try again.');
+    });
   });
   byId('more-episodes').addEventListener('click', () => {
     const { dataset } = byId('song-list');

@@ -86,6 +86,9 @@ def addNewColumns(db_file):
         ("podcasts", "download_limit", "INTEGER"),
         # Added by the user, and used instead of the feed's own link in podcast_value_link
         ("podcasts", "support_link", "TEXT"),
+        # The order of each podcast's list, and of the list of all podcasts
+        ("podcasts", "oldest_first", "INTEGER DEFAULT 0"),
+        ("settings", "oldest_first", "INTEGER DEFAULT 0"),
     ]
     con = sqlite3.connect(db_file)
     for table, column, column_type in new_columns:
@@ -120,13 +123,15 @@ def initDB(db_file):
             podcast_value_link TEXT,
             download_limit INTEGER,
             support_link TEXT,
+            oldest_first INTEGER DEFAULT 0,
             UNIQUE(podcast_url)
         );"""
         init_settings_command = """ CREATE TABLE IF NOT EXISTS settings(
             max_downloads INT,
             download_all INT,
             download_dir STR,
-            ntfy_url STR
+            ntfy_url STR,
+            oldest_first INTEGER DEFAULT 0
         );"""
         init_lightning_command = """ CREATE TABLE IF NOT EXISTS lightning(
             podcast_title TEXT,
@@ -254,7 +259,7 @@ def setDownloadLimit(db_file, podcast_url, download_limit):
 
 # Support links #
 ## Pages where people support a podcast. Only plain names, because saved descriptions have "-" where lines ended
-SUPPORT_PAGE = re.compile(r"\b(patreon\.com/(?:cw?/|join/)?(?!(?:posts|user|join|cw?)\b)\w+|ko-fi\.com/\w+|buymeacoffee\.com/\w+)", re.ASCII | re.IGNORECASE)
+SUPPORT_PAGE = re.compile(r"\b(patreon\.com/(?:cw?/|join/)?(?!(?:posts|user|join|collection|cw?)\b)\w+|ko-fi\.com/\w+|buymeacoffee\.com/\w+)", re.ASCII | re.IGNORECASE)
 
 def saveFeedSupportLink(db_file, podcast_url, link):
     executeDB(db_file, "UPDATE podcasts SET podcast_value_link=? WHERE podcast_url=? AND podcast_value_link IS NOT ?", (link, podcast_url, link))
@@ -263,19 +268,9 @@ def saveFeedSupportLink(db_file, podcast_url, link):
 def setSupportLink(db_file, podcast_url, link):
     executeDB(db_file, "UPDATE podcasts SET support_link=? WHERE podcast_url=?", (link, podcast_url))
 
-## The links of each podcast by feed link: added is from the user, feed from the podcast, used is the one to show
-def gatherSupportLinks(db_file):
-    con = sqlite3.connect(db_file)
-    rows = con.execute("SELECT podcast_url, podcast_title, support_link, podcast_value_link FROM podcasts").fetchall()
-    con.close()
-    links = {}
-    for podcast_url, podcast_title, added, feed in rows:
-        used = next(filter(isWebLink, (added, feed)), "")
-        links[podcast_url] = {"title": podcast_title, "added": added or "", "feed": feed or "", "used": used}
-    return links
-
-## The support page that most of the newest episodes mention, or "". It can be a guest's, so the user has to confirm it
-def suggestSupportLink(db_file, podcast_title):
+## The support page that most of the newest episodes mention, and if it is safe to use without asking.
+## A guest's page is only in an episode or two, the podcast's own is in nearly all of them
+def findSupportLink(db_file, podcast_title):
     con = sqlite3.connect(db_file)
     rows = con.execute("SELECT episode_description FROM episodes WHERE podcast_title=? ORDER BY episode_date DESC LIMIT 20", (podcast_title,)).fetchall()
     con.close()
@@ -285,7 +280,45 @@ def suggestSupportLink(db_file, podcast_title):
         found = {page.lower(): page for page in SUPPORT_PAGE.findall(description or "")}
         names.update(found)
         pages.update(found.keys())
-    return "https://" + names[pages.most_common(1)[0][0]] if pages else ""
+    if not pages:
+        return "", False
+    page, count = pages.most_common(1)[0]
+    return "https://" + names[page], count >= 3 and count * 2 >= len(rows)
+
+## The support links of each podcast by feed link, or of only one podcast. "used" is the one to show,
+## "source" is where it came from, and "suggestion" is one that the user has to confirm first
+def gatherSupportLinks(db_file, podcast_title=None):
+    con = sqlite3.connect(db_file)
+    rows = con.execute("SELECT podcast_url, podcast_title, support_link, podcast_value_link FROM podcasts WHERE ? IS NULL OR podcast_title=?", (podcast_title, podcast_title)).fetchall()
+    con.close()
+    links = {}
+    for podcast_url, title, added, feed in rows:
+        podcast = {"title": title, "added": added or "", "used": "", "source": "", "suggestion": ""}
+        if isWebLink(added):
+            podcast.update(used=added, source="added")
+        elif isWebLink(feed):
+            podcast.update(used=feed, source="feed")
+        else:
+            found, sure = findSupportLink(db_file, title)
+            podcast.update({"used": found, "source": "episodes"} if sure else {"suggestion": found})
+        links[podcast_url] = podcast
+    return links
+
+# Order of the episode lists #
+## Podcasts that are listed and played oldest first. "" is the list of all podcasts
+def gatherOldestFirst(db_file):
+    con = sqlite3.connect(db_file)
+    titles = [row[0] for row in con.execute("SELECT podcast_title FROM podcasts WHERE oldest_first=1")]
+    if con.execute("SELECT oldest_first FROM settings").fetchone()[0]:
+        titles.append("")
+    con.close()
+    return titles
+
+def setOldestFirst(db_file, podcast_title, oldest_first):
+    if podcast_title:
+        executeDB(db_file, "UPDATE podcasts SET oldest_first=? WHERE podcast_title=?", (oldest_first, podcast_title))
+    else:
+        executeDB(db_file, "UPDATE settings SET oldest_first=?", (oldest_first,))
 
 ## Updates a podcast as downloaded
 def podcastDownloaded(db_file, episode_id, file_path):

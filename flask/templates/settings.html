@@ -55,18 +55,19 @@
         <button class="link-button" aria-label="Remove {{ podcast.title }}">Remove</button>
       </form>
       <details class="support">
-        <summary>Support link: {% if podcast.support.added %}added by you{% elif podcast.support.used %}from the podcast{% elif podcast.suggestion %}none, but found one{% else %}none{% endif %}</summary>
-        {% if podcast.suggestion %}
+        <summary>Support link: {% if podcast.support.source == "added" %}added by you{% elif podcast.support.source == "feed" %}from the podcast{% elif podcast.support.source == "episodes" %}found in its episodes{% elif podcast.support.suggestion %}none, but found one{% else %}none{% endif %}</summary>
+        {% if podcast.support.used %}<p class="quiet"><a href="{{ podcast.support.used }}">{{ podcast.support.used }}</a></p>{% endif %}
+        {% if podcast.support.suggestion %}
         <form method="POST" action="/support-link">
           <input type="hidden" name="podcast-url" value="{{ podcast.url }}">
-          <input type="hidden" name="link" value="{{ podcast.suggestion }}">
-          <p class="quiet">Its episodes mention <a href="{{ podcast.suggestion }}">{{ podcast.suggestion }}</a>. Check that it belongs to this podcast.</p>
+          <input type="hidden" name="link" value="{{ podcast.support.suggestion }}">
+          <p class="quiet">An episode mentions <a href="{{ podcast.support.suggestion }}">{{ podcast.support.suggestion }}</a>. Check that it belongs to this podcast.</p>
           <button class="button">Use this link</button>
         </form>
         {% endif %}
         <form class="support-form" method="POST" action="/support-link">
           <input type="hidden" name="podcast-url" value="{{ podcast.url }}">
-          <input type="text" name="link" value="{{ podcast.support.added }}" placeholder="{{ podcast.support.feed or "https://" }}" inputmode="url" autocapitalize="none" aria-label="Support link of {{ podcast.title }}">
+          <input type="text" name="link" value="{{ podcast.support.added }}" placeholder="{{ "Use another link" if podcast.support.used else "https://" }}" inputmode="url" autocapitalize="none" aria-label="Support link of {{ podcast.title }}">
           <button class="button">Save</button>
         </form>
       </details>
