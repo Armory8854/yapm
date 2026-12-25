@@ -6,7 +6,7 @@ YAPM_PORT=8000
 YAPM_NAME="podman_yapm"
 YAPM_IMAGE="localhost/yapm:latest"
 # Everything YAPM saves is in this folder. Change it to move to another drive
-YAPM_PATH="$HOME/yapm"
+YAPM_PATH="$HOME/yapm-data"
 DATA_PATH="$YAPM_PATH/data"         # database, login and subscriptions.opml
 PODCAST_PATH="$YAPM_PATH/podcasts"  # episodes
 IMAGE_PATH="$YAPM_PATH/image"       # cover art
@@ -99,6 +99,6 @@ if [ "$stop" ]; then stop_all; fi
 if [ "$delete_all" ]; then stop_all; remove_images; fi
 if [ "$full_rebuild" ]; then stop_all; remove_images; fi
 if [ "$build" ] || [ "$full_rebuild" ]; then build_yapm; fi
-if [ "$start" ] || [ "$full_rebuild" ]; then start_yapm; start_ntfy
+if [ "$start" ] || [ "$full_rebuild" ]; then start_yapm # ntfy already runs on this Pi as its own service
 elif [ "$just_ntfy" ]; then start_ntfy; fi
 if [ "$logs" ]; then podman logs --follow "$YAPM_NAME"; fi
