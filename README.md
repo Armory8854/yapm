@@ -70,6 +70,9 @@ Every episode in a podcast's feed is listed on the Episodes page. Episodes that 
 
 To only stream, set "Newest episodes to get" to 0 in Settings, or choose "None, only list" for a single podcast.
 
+# Listening on Android
+If playback stops about a minute after you lock your phone, Android is probably cutting off the browser's internet. In Android's settings, open your browser's battery usage, tap the words "Allow background usage" (not the switch) and choose **Unrestricted**. The names can differ between phones.
+
 # Login
 The first time you open YAPM it asks you to create a username and password. Do this right after starting it, because whoever gets there first creates the login. Logins last 30 days.
 

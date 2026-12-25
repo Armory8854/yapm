@@ -4,6 +4,7 @@ const SKIP_SECONDS = 30;
 const SPEED_KEY = 'yapm-speed';
 const HIDE_PLAYED_KEY = 'yapm-hide-played';
 const ONLY_DOWNLOADED_KEY = 'yapm-only-downloaded';
+const UNSAVED_KEY = 'yapm-unsaved';
 const LAST_EPISODE_KEY = 'yapm-last-episode';
 const LIST_STEP = 100;      // episodes to add to the list at a time
 const DOWNLOAD_CHECK = 3000;  // milliseconds between checks while something downloads
@@ -52,8 +53,43 @@ function post(url, data) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
     keepalive: true
-  }).catch(console.error);
+  });
 }
+
+// Positions and played marks the server has not confirmed yet, by episode id. A locked phone can
+// lose its connection, so these are kept in the browser until they get through
+let unsaved = {};
+try {
+  unsaved = JSON.parse(localStorage.getItem(UNSAVED_KEY)) || {};
+} catch (error) {
+  console.error(error);
+}
+
+async function sendUnsaved(id) {
+  const entry = unsaved[id];
+  try {
+    if (entry.time) {
+      // The age lets the server ignore this if another device has saved since
+      const age = (Date.now() - entry.time) / 1000;
+      await post('/current-time', { episode_id: Number(id), current_time: entry.seconds, age });
+    }
+    if (entry.played) await post('/episode-played', { episode_id: Number(id) });
+    // Something newer may have come in while this was on its way
+    if (unsaved[id] !== entry) return;
+    delete unsaved[id];
+    localStorage.setItem(UNSAVED_KEY, JSON.stringify(unsaved));
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function save(id, changes) {
+  unsaved[id] = { ...unsaved[id], ...changes };
+  localStorage.setItem(UNSAVED_KEY, JSON.stringify(unsaved));
+  return sendUnsaved(id);
+}
+
+const sendAllUnsaved = () => Promise.all(Object.keys(unsaved).map(sendUnsaved));
 
 function savePosition() {
   // A finished episode starts from the beginning if it is ever played again
@@ -61,7 +97,7 @@ function savePosition() {
   // Before ready, the position is still 0 and would overwrite the real one
   if (!ready || Math.floor(seconds) === lastSaved) return;
   lastSaved = Math.floor(seconds);
-  pendingSave = post('/current-time', { episode_id: current.id, current_time: seconds });
+  pendingSave = save(current.id, { seconds, time: Date.now() });
 }
 
 async function fetchPosition(id) {
@@ -285,7 +321,7 @@ function playPrevious() {
 
 function episodeEnded() {
   savePosition();
-  post('/episode-played', { episode_id: current.id });
+  save(current.id, { played: true });
   current.played = 1;
   playWhenReady = false;
   const next = findEpisode(currentIndex() + 1, 1);
@@ -620,7 +656,9 @@ function connectAudio() {
   window.addEventListener('pagehide', () => savePosition());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) savePosition();
+    else sendAllUnsaved();
   });
+  window.addEventListener('online', sendAllUnsaved);
 }
 
 function connectButtons() {
@@ -668,6 +706,8 @@ function connectMediaSession() {
   }
 }
 
+// Left over from the last visit. The first episode waits for this before it asks for its position
+pendingSave = sendAllUnsaved();
 restoreSpeed();
 connectAudio();
 connectButtons();

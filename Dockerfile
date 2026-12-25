@@ -9,6 +9,9 @@ RUN cd /app && \
 
 WORKDIR /app
 
+# Without this, what YAPM prints only reaches the logs much later, or never
+ENV PYTHONUNBUFFERED=1
+
 EXPOSE 8000
 
 # Keep this at 1 worker: each worker runs its own hourly download scheduler

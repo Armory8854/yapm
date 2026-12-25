@@ -199,7 +199,7 @@ def create_app():
             episode_id = data('episode_id')
             current_time_post = data('current_time')
             print(episode_id, current_time_post)
-            currentTimeDB(db_file, episode_id, current_time_post)
+            currentTimeDB(db_file, episode_id, current_time_post, float(data('age') or 0))
             return jsonify(current_time_post=current_time_post)
         if request.method == 'GET':
             episode_id = request.args.get('episode_id')
