@@ -1,17 +1,14 @@
 # YAPM - Yet Another (python) Podcast Manager
-A self hosted web app to download and manage podcast subscriptions. Soon to include podcasting 2.0 features such as sending lightning payments.
+A self hosted web app to download and manage podcast subscriptions.
 
 This project started out as a way for me to learn how to make a python application, but has evolved into a full fledged flask application. This project is more of a learning exercise and personal goal of mine, If you want to use something like this, I highly suggest checking out the biggest inspiration to this project [Podgrab](https://www.google.com/search?client=firefox-b-1-d&q=podgrab+github). I have not actually looked at their source code, but the general layout was my inspiration.
 
 **This application is extremely opinionated**. The envisioned workflow for podcast downloading and processing is this:
 1. Add podcasts to a database
-    - Gather value information (Subscriptions, Lightning Payments mainly) to contribute to the podcasters
 2. Download X episodes of said podcast, if not all episodes.
 3. Keep the file in its original format, no conversion needed.
 4. Use a web based player to consume the podcasts.
-    - The player will feature links to subscribe to the podcast, or send a Lightning Payment.
-        + More than likely the Lightning payments will just utilize alby. I want to make this as frictionless as possible for me, and anyone else who decides to use the project.
-
+    - The player links to the podcast's support page, if it has one.
 
 # Installation
 ## Container
@@ -31,10 +28,10 @@ Then, run it.
 $ bash podman.sh --start
 ```
 
-Everything is stored in the `yapm` folder in your home folder. To use another drive, change `YAPM_PATH` at the top of the script.
+Everything is stored in the `yapm-data` folder in your home folder. ntfy is not started with it; use `--just-ntfy` for that. To use another drive, change `YAPM_PATH` at the top of the script.
 
 ### Windows
-With podman installed, use the PowerShell script instead. It has the same options:
+With podman installed, use the PowerShell script instead. It has the same options, but starts ntfy too:
 
 ```
 > .\podman.ps1 -Build -Start
@@ -69,6 +66,9 @@ $ gunicorn --bind "0.0.0.0:8000" \
 Every episode in a podcast's feed is listed on the Episodes page. Episodes that are not downloaded have a Stream and a Download button. A stream plays straight from the podcast's own server to your browser, so nothing is saved on yours except your position, which carries over if you download the episode later.
 
 To only stream, set "Newest episodes to get" to 0 in Settings, or choose "None, only list" for a single podcast.
+
+# Supporting podcasts
+Podcasts with a support link in their feed get a **Support this podcast** button in the player and on the Episodes page. For the others, YAPM uses the Patreon, Ko-fi or Buy Me a Coffee page that at least half of their newest episodes mention. If a page is only mentioned now and then, Settings suggests it instead, because it may be a guest's. You can also set the link yourself in Settings. YAPM only opens the page and never handles money.
 
 # Listening on Android
 If playback stops about a minute after you lock your phone, Android is probably cutting off the browser's internet. In Android's settings, open your browser's battery usage, tap the words "Allow background usage" (not the switch) and choose **Unrestricted**. The names can differ between phones.

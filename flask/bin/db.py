@@ -3,10 +3,13 @@ import sqlite3
 import time
 import math
 import json
+import re
+from collections import Counter
 from pathlib import Path
 from .downloader import imageDownload
 from .feed import readFeed
-from .podcast_index import getPodDesc, getPodcastID, getPodV4V, getFundingLink
+from .podcast_index import getPodDesc, getPodcastID, getPodV4V
+from .util import isWebLink
 
 sqlite3.enable_callback_tracebacks(True)
 # Different podcasts can share episode titles, so title alone is not unique.
@@ -81,6 +84,11 @@ def addNewColumns(db_file):
         ("episodes", "progress_time", "REAL DEFAULT 0"),
         # Empty uses the setting for all podcasts, 0 is every episode, -1 is none
         ("podcasts", "download_limit", "INTEGER"),
+        # Added by the user, and used instead of the feed's own link in podcast_value_link
+        ("podcasts", "support_link", "TEXT"),
+        # The order of each podcast's list, and of the list of all podcasts
+        ("podcasts", "oldest_first", "INTEGER DEFAULT 0"),
+        ("settings", "oldest_first", "INTEGER DEFAULT 0"),
     ]
     con = sqlite3.connect(db_file)
     for table, column, column_type in new_columns:
@@ -114,13 +122,16 @@ def initDB(db_file):
             podcast_index_id INTEGER,
             podcast_value_link TEXT,
             download_limit INTEGER,
+            support_link TEXT,
+            oldest_first INTEGER DEFAULT 0,
             UNIQUE(podcast_url)
         );"""
         init_settings_command = """ CREATE TABLE IF NOT EXISTS settings(
             max_downloads INT,
             download_all INT,
             download_dir STR,
-            ntfy_url STR
+            ntfy_url STR,
+            oldest_first INTEGER DEFAULT 0
         );"""
         init_lightning_command = """ CREATE TABLE IF NOT EXISTS lightning(
             podcast_title TEXT,
@@ -246,6 +257,69 @@ def gatherDownloadLimits(db_file):
 def setDownloadLimit(db_file, podcast_url, download_limit):
     executeDB(db_file, "UPDATE podcasts SET download_limit=? WHERE podcast_url=?", (download_limit, podcast_url))
 
+# Support links #
+## Pages where people support a podcast. Only plain names, because saved descriptions have "-" where lines ended
+SUPPORT_PAGE = re.compile(r"\b(patreon\.com/(?:cw?/|join/)?(?!(?:posts|user|join|collection|cw?)\b)\w+|ko-fi\.com/\w+|buymeacoffee\.com/\w+)", re.ASCII | re.IGNORECASE)
+
+def saveFeedSupportLink(db_file, podcast_url, link):
+    executeDB(db_file, "UPDATE podcasts SET podcast_value_link=? WHERE podcast_url=? AND podcast_value_link IS NOT ?", (link, podcast_url, link))
+
+## An empty link goes back to the one from the feed
+def setSupportLink(db_file, podcast_url, link):
+    executeDB(db_file, "UPDATE podcasts SET support_link=? WHERE podcast_url=?", (link, podcast_url))
+
+## The support page that most of the newest episodes mention, and if it is safe to use without asking.
+## A guest's page is only in an episode or two, the podcast's own is in nearly all of them
+def findSupportLink(db_file, podcast_title):
+    con = sqlite3.connect(db_file)
+    rows = con.execute("SELECT episode_description FROM episodes WHERE podcast_title=? ORDER BY episode_date DESC LIMIT 20", (podcast_title,)).fetchall()
+    con.close()
+    pages = Counter()
+    names = {}
+    for (description,) in rows:
+        found = {page.lower(): page for page in SUPPORT_PAGE.findall(description or "")}
+        names.update(found)
+        pages.update(found.keys())
+    if not pages:
+        return "", False
+    page, count = pages.most_common(1)[0]
+    return "https://" + names[page], count >= 3 and count * 2 >= len(rows)
+
+## The support links of each podcast by feed link, or of only one podcast. "used" is the one to show,
+## "source" is where it came from, and "suggestion" is one that the user has to confirm first
+def gatherSupportLinks(db_file, podcast_title=None):
+    con = sqlite3.connect(db_file)
+    rows = con.execute("SELECT podcast_url, podcast_title, support_link, podcast_value_link FROM podcasts WHERE ? IS NULL OR podcast_title=?", (podcast_title, podcast_title)).fetchall()
+    con.close()
+    links = {}
+    for podcast_url, title, added, feed in rows:
+        podcast = {"title": title, "added": added or "", "used": "", "source": "", "suggestion": ""}
+        if isWebLink(added):
+            podcast.update(used=added, source="added")
+        elif isWebLink(feed):
+            podcast.update(used=feed, source="feed")
+        else:
+            found, sure = findSupportLink(db_file, title)
+            podcast.update({"used": found, "source": "episodes"} if sure else {"suggestion": found})
+        links[podcast_url] = podcast
+    return links
+
+# Order of the episode lists #
+## Podcasts that are listed and played oldest first. "" is the list of all podcasts
+def gatherOldestFirst(db_file):
+    con = sqlite3.connect(db_file)
+    titles = [row[0] for row in con.execute("SELECT podcast_title FROM podcasts WHERE oldest_first=1")]
+    if con.execute("SELECT oldest_first FROM settings").fetchone()[0]:
+        titles.append("")
+    con.close()
+    return titles
+
+def setOldestFirst(db_file, podcast_title, oldest_first):
+    if podcast_title:
+        executeDB(db_file, "UPDATE podcasts SET oldest_first=? WHERE podcast_title=?", (oldest_first, podcast_title))
+    else:
+        executeDB(db_file, "UPDATE settings SET oldest_first=?", (oldest_first,))
+
 ## Updates a podcast as downloaded
 def podcastDownloaded(db_file, episode_id, file_path):
     con = sqlite3.connect(db_file)
@@ -294,10 +368,9 @@ def updatePodcastMetadata(db_file, podcast_title, podcast_url):
     try:
         podcast_index_id = getPodcastID(podcast_title)
         podcast_description = getPodDesc(podcast_title)
-        podcast_funding_link = getFundingLink(podcast_index_id)
         getPodV4V(db_file, podcast_title, podcast_index_id)
-        command = "UPDATE podcasts SET podcast_description=?, podcast_index_id=?, podcast_value_link=? WHERE podcast_url=?"
-        executeDB(db_file, command, (podcast_description, podcast_index_id, podcast_funding_link, podcast_url))
+        command = "UPDATE podcasts SET podcast_description=?, podcast_index_id=? WHERE podcast_url=?"
+        executeDB(db_file, command, (podcast_description, podcast_index_id, podcast_url))
     except Exception as e:
         print(f"Could not get Podcast Index info for {podcast_title}: {e!r}")
 

@@ -10,7 +10,8 @@ from bin.auth import initAuth
 from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, updateFeedNow
 from bin.new_podcast_source import newPodcastSource
 from bin.episode_extras import fetchChaptersOnce
-from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit
+from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst
+from bin.util import isWebLink
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import searchForPodcasts
 from bin.restore import syncOPML, restoreFromDisk
@@ -88,6 +89,9 @@ def create_app():
         titles, _, urls = gatherPodcastSources(db_file)
         limits = gatherDownloadLimits(db_file)
         subscriptions = [{"title": title, "url": url, "limit": limits[url]} for title, url in zip(titles, urls)]
+        links = gatherSupportLinks(db_file)
+        for podcast in subscriptions:
+            podcast["support"] = links[podcast["url"]]
         return render_template('settings.html', settings=settings_dict, subscriptions=subscriptions, missing=countMissing(db_file))
 
     @app.route("/search")
@@ -113,7 +117,7 @@ def create_app():
 
     @app.route("/podcasts")
     def podcasts(name=None):
-        return render_template('podcasts.html', podcast_titles=gatherPodcastSources(db_file)[0])
+        return render_template('podcasts.html', podcasts=gatherSupportLinks(db_file).values())
 
     # Everything the player needs, newest first. Episodes that are not downloaded play from the podcast's own server
     @app.route("/episodes")
@@ -133,6 +137,13 @@ def create_app():
         response.headers["Cache-Control"] = "private, no-cache"
         response.add_etag()
         return response.make_conditional(request)
+
+    # Which lists are shown and played oldest first
+    @app.route("/oldest-first", methods=["GET", "POST"])
+    def oldest_first(name=None):
+        if request.method == "POST":
+            setOldestFirst(db_file, request.json.get('podcast'), 1 if request.json.get('oldest_first') else 0)
+        return jsonify(gatherOldestFirst(db_file))
 
     # Ids of the episodes that are downloading or waiting to
     @app.route("/downloading")
@@ -177,6 +188,19 @@ def create_app():
             flash("Saved. New episodes are listed, but only download when you pick them.")
         else:
             flash("Saved. Any episodes that are missing are downloading now.")
+        return redirect(url_for('settings') + "#podcasts")
+
+    # Where the support button goes. Empty uses the link from the feed, if it has one
+    @app.route("/support-link", methods=["POST"])
+    def support_link(name=None):
+        link = request.form.get('link', '').strip()
+        if link and "://" not in link:
+            link = "https://" + link
+        if link and not (isWebLink(link) and "." in link):
+            flash("That is not a link to a website.", "error")
+        else:
+            setSupportLink(db_file, request.form.get('podcast-url'), link)
+            flash("Support link saved." if link else "Support link removed.")
         return redirect(url_for('settings') + "#podcasts")
 
     @app.route("/download-new", methods=["POST"])
@@ -254,7 +278,9 @@ def create_app():
         fetchChaptersOnce(db_file, episode_id)
         # Descriptions are shown as HTML, so strip anything that could run code
         description = nh3.clean(getDescriptionDB(db_file, episode_id))
-        return jsonify(episode_id=episode_id, episode_chapters=getChaptersDB(db_file, episode_id), episode_description=description)
+        podcast_title = (getEpisodeDB(db_file, episode_id) or {}).get("podcast_title", "")
+        support = next((podcast["used"] for podcast in gatherSupportLinks(db_file, podcast_title).values()), "")
+        return jsonify(episode_id=episode_id, episode_chapters=getChaptersDB(db_file, episode_id), episode_description=description, support_link=support)
 
     ## Hourly Downloads ##
     # Initiate the hourly scheduler here

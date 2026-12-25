@@ -362,6 +362,15 @@ nav a:hover, nav a[aria-current] {
     font-size: 14px;
 }
 
+.button.icon {
+    width: 44px;
+    padding: 0;
+}
+
+.button.icon svg {
+    fill: currentColor;
+}
+
 #more-episodes {
     margin: 16px 0;
 }
@@ -457,6 +466,11 @@ nav a:hover, nav a[aria-current] {
 
 .player-details h2 {
     margin-top: 24px;
+}
+
+.up-next {
+    margin-top: 16px;
+    background: var(--panel);
 }
 
 .speed {
@@ -713,6 +727,26 @@ nav a:hover, nav a[aria-current] {
 .limit input {
     width: 72px;
     text-align: center;
+}
+
+.support {
+    flex-basis: 100%;
+}
+
+.support summary {
+    padding: 10px 0;
+    color: var(--text-quiet);
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.support form {
+    margin-bottom: 14px;
+}
+
+.support-form {
+    display: flex;
+    gap: 8px;
 }
 
 /* Login */

@@ -4,11 +4,13 @@
 <h1>Episodes</h1>
 <div class="chips" id="podcast-filters">
   <button class="chip" data-podcast="">All</button>
-  {% for title in podcast_titles %}<button class="chip" data-podcast="{{ title }}">{{ title }}</button>
+  {% for podcast in podcasts %}<button class="chip" data-podcast="{{ podcast.title }}" data-support="{{ podcast.used }}">{{ podcast.title }}</button>
   {% endfor %}
 </div>
+<p id="support-shown" hidden><a class="button primary" target="_blank" rel="noopener noreferrer">Support this podcast</a></p>
 <label class="check"><input type="checkbox" id="hide-played">Hide played</label>
 <label class="check"><input type="checkbox" id="only-downloaded">Only downloaded</label>
+<button class="button small" id="list-order" title="Change the order. Episodes also play in this order"></button>
 <div class="list" id="song-list"></div>
 <button class="button" id="more-episodes" hidden>Show more</button>
 <p class="quiet" id="no-episodes" hidden>No episodes to show.</p>

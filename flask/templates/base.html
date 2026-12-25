@@ -38,8 +38,7 @@
         <p class="quiet" id="song-meta"></p>
         <h1 id="song-title"></h1>
         <div class="buttons">
-          <button class="button" id="previous-episode">Previous episode</button>
-          <button class="button" id="next-episode">Next episode</button>
+          <button class="button icon" id="previous-episode" aria-label="Previous episode" title="Previous episode"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
           <label class="speed">Speed
             <select id="speed-select">
               <option value="1">1x</option>
@@ -48,7 +47,16 @@
               <option value="1.5">1.5x</option>
             </select>
           </label>
+          <a class="button primary" id="support-podcast" target="_blank" rel="noopener noreferrer" hidden>Support this podcast</a>
         </div>
+        <button class="row up-next" id="next-episode" hidden>
+          <img id="next-image" alt="">
+          <span class="row-text">
+            <span class="row-tag">Up next</span>
+            <span class="row-title" id="next-title"></span>
+            <span class="row-meta" id="next-meta"></span>
+          </span>
+        </button>
         <h2>Chapters</h2>
         <div id="chapter-list"></div>
         <p class="quiet" id="no-chapters">This episode has no chapters.</p>
