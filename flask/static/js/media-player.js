@@ -3,7 +3,10 @@ const SAVE_INTERVAL = 10;  // seconds of playback between saves
 const SKIP_SECONDS = 30;
 const SPEED_KEY = 'yapm-speed';
 const HIDE_PLAYED_KEY = 'yapm-hide-played';
+const ONLY_DOWNLOADED_KEY = 'yapm-only-downloaded';
 const LAST_EPISODE_KEY = 'yapm-last-episode';
+const LIST_STEP = 100;      // episodes to add to the list at a time
+const DOWNLOAD_CHECK = 3000;  // milliseconds between checks while something downloads
 const PLAY_ICON = 'M8 5v14l11-7z';
 const PAUSE_ICON = 'M6 5h4v14H6zM14 5h4v14h-4z';
 
@@ -13,10 +16,12 @@ const byId = (id) => document.getElementById(id);
 const audio = new Audio();
 audio.preload = 'metadata';
 
-let episodes = [];          // every downloaded episode, newest first
+let episodes = [];          // every episode that can be played, newest first
 let current = null;         // the episode in the player
 let queue = '';             // the podcast to keep playing, empty for all of them
 let hidePlayed = localStorage.getItem(HIDE_PLAYED_KEY) === '1';
+let onlyDownloaded = localStorage.getItem(ONLY_DOWNLOADED_KEY) === '1';
+let downloading = new Set();  // ids of episodes that are on their way
 let pageTitle = document.title;
 let seeking = false;        // the progress bar is being dragged
 let chapters = [];
@@ -98,6 +103,54 @@ async function refreshEpisodes() {
   }
 }
 
+// Downloads //
+
+let downloadTimer = null;
+let latestCheck = 0;
+const picked = new Set();  // downloads started here, to tell the user if one fails
+
+// Keeps checking until nothing is downloading, and gets the new list when something finished
+async function checkDownloads() {
+  const check = ++latestCheck;
+  clearTimeout(downloadTimer);
+  try {
+    const now = new Set(await (await apiFetch('/downloading')).json());
+    if (check !== latestCheck) return;
+    const finished = [...downloading].filter((id) => !now.has(id));
+    downloading = now;
+    if (finished.length) await refreshEpisodes();
+    markEpisodes();
+    for (const id of finished) {
+      const failed = !episodes.find((episode) => episode.id === id)?.downloaded;
+      if (picked.delete(id) && failed) showNotice('An episode could not be downloaded. It may be gone, or the disk may be full.');
+    }
+  } catch (error) {
+    console.error(error);
+  }
+  if (check !== latestCheck) return;
+  if (downloading.size) downloadTimer = setTimeout(checkDownloads, DOWNLOAD_CHECK);
+}
+
+async function downloadEpisode(id) {
+  downloading.add(id);
+  markEpisodes();
+  try {
+    await apiFetch('/download-episode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ episode_id: id })
+    });
+  } catch (error) {
+    console.error(error);
+    downloading.delete(id);
+    markEpisodes();
+    showNotice('Could not start that download. Check your connection and try again.');
+    return;
+  }
+  picked.add(id);
+  checkDownloads();
+}
+
 // Loading and playing //
 
 function metadataLoaded() {
@@ -140,12 +193,18 @@ async function loadEpisode(episode, autoplay) {
   } catch (error) {
     if (current.id !== episode.id) return;
     console.error(error);
-    byId('chapter-name').textContent = 'Could not load this episode';
+    playWhenReady = false;
+    byId('chapter-name').textContent = episode.downloaded ? 'Could not load this episode' : 'Could not stream this episode';
   }
 }
 
 function play() {
   playWhenReady = true;
+  // A stream can break off when the connection drops. This picks it up from the saved position
+  if (audio.error && current) {
+    loadEpisode(current, true);
+    return;
+  }
   // Browsers refuse to play until the user has clicked something
   if (ready) audio.play().catch(console.error);
 }
@@ -156,7 +215,7 @@ function pause() {
 }
 
 function togglePlay() {
-  if (ready ? audio.paused : !playWhenReady) {
+  if (audio.error || (ready ? audio.paused : !playWhenReady)) {
     play();
   } else {
     pause();
@@ -170,10 +229,13 @@ function seekTo(seconds) {
 
 const isHidden = (episode, podcast) => Boolean((podcast && episode.artist !== podcast) || (hidePlayed && episode.played));
 
-// The closest episode in that direction that belongs in the queue, or undefined
+// The closest episode in that direction that belongs in the queue, or undefined.
+// Downloaded episodes are never followed by a stream, because that could use up mobile data
 function findEpisode(start, direction) {
   for (let i = start; i >= 0 && i < episodes.length; i += direction) {
-    if (!isHidden(episodes[i], queue)) return episodes[i];
+    if (current && !current.downloaded || episodes[i].downloaded) {
+      if (!isHidden(episodes[i], queue)) return episodes[i];
+    }
   }
   return undefined;
 }
@@ -224,7 +286,7 @@ function loadFirstEpisode() {
   }
   const find = (id) => episodes.find((episode) => episode.id === id);
   if (!find(linked) && find(last.id)) queue = last.queue || '';
-  const episode = find(linked) || find(last.id) || findEpisode(0, 1) || episodes[0];
+  const episode = find(linked) || find(last.id) || findEpisode(0, 1) || episodes.find((other) => other.downloaded);
   if (!episode) return;
   loadEpisode(episode, Boolean(find(linked)));
   showView();
@@ -268,14 +330,17 @@ function formatTime(seconds) {
 
 function showProgress() {
   const bar = byId('progress-bar');
+  // Some servers don't say how long a stream is
+  const duration = Number.isFinite(audio.duration) ? audio.duration : current?.length;
   // While dragging, the bar and the time follow the finger instead
   if (!seeking) {
-    bar.max = Math.floor(audio.duration) || 1;
+    bar.max = Math.floor(duration) || 1;
     bar.value = Math.floor(audio.currentTime);
     byId('current-time').textContent = formatTime(audio.currentTime);
   }
-  byId('total-time').textContent = formatTime(audio.duration);
-  if (!ready) return;
+  byId('total-time').textContent = formatTime(duration);
+  // After an error, a message is in place of the chapter
+  if (!ready || audio.error) return;
   const index = currentChapter();
   const name = index === -1 ? '' : `· ${chapters[index].title}`;
   if (byId('chapter-name').textContent === name) return;
@@ -345,9 +410,11 @@ function showEpisode(episode) {
 const shownPodcast = () => new URLSearchParams(window.location.search).get('podcast') || '';
 
 function createRow(episode) {
-  const row = document.createElement('button');
+  const row = document.createElement('div');
   row.className = 'row';
   row.dataset.episode = episode.id;
+  const main = document.createElement('button');
+  main.className = 'row-main';
   const image = document.createElement('img');
   image.loading = 'lazy';
   image.alt = '';
@@ -362,8 +429,25 @@ function createRow(episode) {
     line.textContent = value;
     text.append(line);
   }
-  row.append(image, text, tag);
-  row.addEventListener('click', () => pickEpisode(episode.id, shownPodcast()));
+  main.append(image, text, tag);
+  main.addEventListener('click', () => pickEpisode(episode.id, shownPodcast()));
+  row.append(main);
+  if (!episode.downloaded) {
+    const actions = document.createElement('span');
+    actions.className = 'row-actions';
+    for (const [name, label, action] of [
+      ['stream', 'Stream', () => pickEpisode(episode.id, shownPodcast())],
+      ['download', 'Download', () => downloadEpisode(episode.id)]
+    ]) {
+      const button = document.createElement('button');
+      button.className = `button small ${name}`;
+      button.textContent = label;
+      button.setAttribute('aria-label', `${label} ${episode.name}`);
+      button.addEventListener('click', action);
+      actions.append(button);
+    }
+    row.append(actions);
+  }
   return row;
 }
 
@@ -372,9 +456,12 @@ function showEpisodeList() {
   const list = byId('song-list');
   if (list) {
     const podcast = shownPodcast();
-    const shown = episodes.filter((episode) => !isHidden(episode, podcast));
+    const matching = episodes.filter((episode) => !isHidden(episode, podcast) && (episode.downloaded || !onlyDownloaded));
+    // Whole feeds can be thousands of episodes, which is too much for a phone to show at once
+    const shown = matching.slice(0, Number(list.dataset.limit) || LIST_STEP);
+    byId('more-episodes').hidden = shown.length === matching.length;
     // Rebuilding would lose the keyboard's place, so only do it if something changed
-    const key = JSON.stringify(shown.map((episode) => [episode.id, episode.length, episode.cover_art_url]));
+    const key = JSON.stringify(shown.map((episode) => [episode.id, episode.length, episode.cover_art_url, episode.downloaded]));
     if (list.dataset.key !== key) {
       list.dataset.key = key;
       list.replaceChildren(...shown.map(createRow));
@@ -394,6 +481,11 @@ function markEpisodes() {
     const id = Number(row.dataset.episode);
     const isCurrent = id === current?.id;
     row.classList.toggle('current', isCurrent);
+    const download = row.querySelector('.download');
+    if (download) {
+      download.disabled = downloading.has(id);
+      download.textContent = download.disabled ? 'Downloading' : 'Download';
+    }
     if (!byEpisodeId.has(id)) return;
     row.querySelector('.row-tag').textContent = isCurrent && !audio.paused ? 'Playing' : byEpisodeId.get(id).played ? 'Played' : '';
   });
@@ -408,11 +500,24 @@ function setUpEpisodeList() {
     localStorage.setItem(HIDE_PLAYED_KEY, hidePlayed ? '1' : '0');
     showEpisodeList();
   });
+  const downloadedCheckbox = byId('only-downloaded');
+  downloadedCheckbox.checked = onlyDownloaded;
+  downloadedCheckbox.addEventListener('change', () => {
+    onlyDownloaded = downloadedCheckbox.checked;
+    localStorage.setItem(ONLY_DOWNLOADED_KEY, onlyDownloaded ? '1' : '0');
+    showEpisodeList();
+  });
+  byId('more-episodes').addEventListener('click', () => {
+    const { dataset } = byId('song-list');
+    dataset.limit = (Number(dataset.limit) || LIST_STEP) + LIST_STEP;
+    showEpisodeList();
+  });
   for (const chip of byId('podcast-filters').children) {
     chip.addEventListener('click', () => {
       const podcast = chip.dataset.podcast;
       history.replaceState(history.state, '', podcast ? `?podcast=${encodeURIComponent(podcast)}` : window.location.pathname);
       shownPage = window.location.pathname + window.location.search;
+      delete byId('song-list').dataset.limit;
       showEpisodeList();
     });
   }
@@ -474,6 +579,12 @@ function connectAudio() {
     audio.addEventListener(name, showPlaying);
   }
   audio.addEventListener('ended', episodeEnded);
+  // Errors while loading are handled there
+  audio.addEventListener('error', () => {
+    if (!ready) return;
+    pause();
+    byId('chapter-name').textContent = 'Connection lost. Press play to go on';
+  });
   window.addEventListener('pagehide', () => savePosition());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) savePosition();

@@ -1,13 +1,15 @@
+import gevent
 import os
 import shutil
 import threading
 import time
 import traceback
 from gevent.pool import Pool
-from .parser import dateParser, dictCreation, getEpisodeLink, urlPagination
-from .db import insertEntry, downloadSearch, episodeMissing, gatherDownloadLimits, gatherKnownEpisodes, gatherSettings, podcastDownloaded, updateEpisodeLink
+from .feed import readFeed
+from .parser import dateParser, dictCreation, getEpisodeLink
+from .db import insertEntry, downloadSearch, episodeMissing, gatherDownloadLimits, gatherEpisodeLinks, gatherKnownEpisodes, gatherSettings, getEpisodeDB, insertListedEpisodes, podcastDownloaded, updateEpisodeLink
 from .downloader import EpisodeMissing, episodeDownload
-from .episode_extras import saveEpisodeExtras
+from .episode_extras import episodeLength, fetchChaptersOnce, fetchImageOnce, saveEpisodeExtras
 from .ntfy import ntfyMessage, ntfyDownloadFinished, ntfyDownloadFailed, ntfyEpisodeMissing
 
 # More than this mostly makes a Raspberry Pi's SD card the bottleneck
@@ -16,21 +18,54 @@ PARALLEL_DOWNLOADS = 3
 MAX_NOTIFICATIONS = 10
 # Stop before the disk is full, or the database could break
 MIN_FREE_SPACE = 2 * 1024 ** 3
+# A limit that only lists episodes, to stream or download by hand
+NO_DOWNLOADS = -1
 
 # Stops the hourly job and the download button from running at the same time
 download_lock = threading.Lock()
 # Held by the one run that is waiting for its turn
 waiting_lock = threading.Lock()
+# Episodes picked by hand don't wait for the hourly job, but do share these places with each other
+manual_downloads = threading.BoundedSemaphore(PARALLEL_DOWNLOADS)
+# Ids of episodes that are downloading or picked by hand and waiting, so none is downloaded twice at once
+downloading = set()
 
-## 0 means every episode
+## 0 means every episode, NO_DOWNLOADS none
 def downloadLimit(settings_dict, podcast_limit):
     if podcast_limit is not None:
         return podcast_limit
-    return 0 if settings_dict['download_all'] == 1 else settings_dict['max_downloads']
+    return 0 if settings_dict['download_all'] == 1 else settings_dict['max_downloads'] or NO_DOWNLOADS
+
+## Saves episodes outside the limit without fetching anything else for them
+def listEpisodes(db_file, podcast_title, podcast_image, entries, known):
+    rows = []
+    for entry in entries:
+        # Hundreds of these take a while, so give the player a turn
+        gevent.sleep(0)
+        try:
+            episode_link = getEpisodeLink(entry)
+            episode_date = dateParser(entry['published'])
+            row = known.get((entry['title'], episode_date))
+            if row is None:
+                rows.append((podcast_title, episode_link, entry['title'], episode_date, podcast_image,
+                    str(entry.get('description', '')).replace("\n", "-"), episodeLength(entry),
+                    (entry.get('podcast_chapters') or {}).get('url'), (entry.get('image') or {}).get('href')))
+            elif not row[7] and row[1] != episode_link:
+                updateEpisodeLink(db_file, row[12], episode_link)
+        except Exception as e:
+            print(f"Skipping an episode of {podcast_title}: {e!r}")
+    if rows:
+        insertListedEpisodes(db_file, rows)
 
 ## Saves what is new in a feed. Returns the (podcast, title, date) of every episode within the limit
 def updateFeed(db_file, url, limit):
-    entries, podcast_title = urlPagination(url, limit or "all")[:2]
+    newest = None if limit == 0 else max(limit, 0)
+    feed = readFeed(url, newest, gatherEpisodeLinks(db_file))
+    # Reading a long feed is slow, so the podcast may have been removed in the meantime
+    if url not in gatherDownloadLimits(db_file):
+        return set()
+    podcast_title = feed['feed']['title']
+    entries = feed.entries[:newest]
     podcast_image = str("static/image/" + podcast_title + ".jpg")
     known = gatherKnownEpisodes(db_file, podcast_title)
     wanted = set()
@@ -51,7 +86,16 @@ def updateFeed(db_file, url, limit):
             wanted.add((podcast_title, *key))
         except Exception as e:
             print(f"Skipping an episode of {podcast_title}: {e!r}")
+    if newest is not None:
+        listEpisodes(db_file, podcast_title, podcast_image, feed.entries[newest:], known)
     return wanted
+
+## Lists a podcast's episodes right away, without waiting for downloads that are running
+def updateFeedNow(db_file, url):
+    try:
+        updateFeed(db_file, url, downloadLimit(gatherSettings(db_file), gatherDownloadLimits(db_file).get(url)))
+    except Exception as e:
+        print(f"Could not update feed {url}: {e!r}")
 
 ## Returns a list of (episode, feed link, limit)
 def newPodcastDLDB(db_file, settings_dict):
@@ -77,37 +121,85 @@ def isDiskFull(download_dir):
     os.makedirs(download_dir, exist_ok=True)
     return shutil.disk_usage(download_dir).free < MIN_FREE_SPACE
 
-## Runs a few at a time. An error here must not stop the other downloads
+## Returns True if the episode was downloaded. Errors are reported here, so they can't stop other downloads
+def saveEpisode(db_file, episode_id, podcast_title, episode_link, episode_title, episode_date, download_dir, ntfy_url):
+    podcast_dir = str(download_dir + "/" + podcast_title)
+    try:
+        print("Downloading " + podcast_title + " - " + episode_title)
+        file_path = episodeDownload(podcast_dir, episode_title, episode_link, episode_date, episode_id)
+        if file_path is not None:
+            podcastDownloaded(db_file, episode_id, file_path)
+            fetchChaptersOnce(db_file, episode_id)
+            fetchImageOnce(db_file, episode_id)
+            return True
+    except EpisodeMissing as e:
+        print(f"{podcast_title} - {episode_title} is not available: {e}")
+        if episodeMissing(db_file, episode_id) == 1:
+            ntfyEpisodeMissing(ntfy_url, podcast_title, episode_title)
+        return False
+    except Exception:
+        traceback.print_exc()
+    # Left as not downloaded, so it can be tried again
+    ntfyDownloadFailed(ntfy_url, podcast_title, episode_title)
+    return False
+
+## Runs a few at a time
 def newPodcastDownload(db_file, new_podcast, url, limit, download_dir, ntfy_url, results):
     podcast_title, episode_link, episode_title, episode_date = new_podcast[:4]
     episode_id = new_podcast[12]
-    podcast_dir = str(download_dir + "/" + podcast_title)
+    # Already picked by hand
+    if episode_id in downloading:
+        return
+    downloading.add(episode_id)
     try:
         if not stillWanted(db_file, url, limit):
             return
         if isDiskFull(download_dir):
             results["disk full"] += 1
             return
-        print("Downloading " + podcast_title + " - " + episode_title)
-        file_path = episodeDownload(podcast_dir, episode_title, episode_link, episode_date, episode_id)
-        if file_path is not None:
-            podcastDownloaded(db_file, episode_id, file_path)
-    except EpisodeMissing as e:
-        print(f"{podcast_title} - {episode_title} is not available: {e}")
-        if episodeMissing(db_file, episode_id) == 1:
-            ntfyEpisodeMissing(ntfy_url, podcast_title, episode_title)
-        return
+        if not saveEpisode(db_file, episode_id, podcast_title, episode_link, episode_title, episode_date, download_dir, ntfy_url):
+            return
     except Exception:
         traceback.print_exc()
-        file_path = None
-    if file_path is None:
-        # Left as not downloaded, so the next run tries it again
-        ntfyDownloadFailed(ntfy_url, podcast_title, episode_title)
         return
+    finally:
+        downloading.discard(episode_id)
     results["finished"] += 1
     # A whole back catalog would be hundreds of notifications
     if results["queued"] <= MAX_NOTIFICATIONS:
         ntfyDownloadFinished(ntfy_url, podcast_title, episode_title)
+
+def downloadPicked(db_file, episode_id):
+    try:
+        with manual_downloads:
+            episode = getEpisodeDB(db_file, episode_id)
+            # It can be removed or finish downloading while this waits
+            if not episode or episode['downloaded']:
+                return
+            settings_dict = gatherSettings(db_file)
+            download_dir, ntfy_url = settings_dict['download_dir'], settings_dict['ntfy_url']
+            name = (episode['podcast_title'], episode['episode_title'])
+            if isDiskFull(download_dir):
+                ntfyMessage(ntfy_url, f"The disk is almost full, so {name[0]} - {name[1]} was not downloaded")
+                return
+            if not saveEpisode(db_file, episode_id, name[0], episode['episode_link'], name[1], episode['episode_date'], download_dir, ntfy_url):
+                return
+    except Exception:
+        traceback.print_exc()
+        return
+    finally:
+        downloading.discard(episode_id)
+    ntfyDownloadFinished(ntfy_url, *name)
+
+## Downloads one episode in the background, whatever the limits are. Returns False if there is no such episode
+def downloadEpisode(db_file, episode_id):
+    episode = getEpisodeDB(db_file, episode_id)
+    if not episode:
+        return False
+    if not episode['downloaded'] and episode_id not in downloading:
+        downloading.add(episode_id)
+        threading.Thread(target=downloadPicked, args=(db_file, episode_id), daemon=True).start()
+    return True
 
 ## With wait=True, this runs after the current downloads instead of being skipped
 def downloadNewFunction(db_file, wait=False):

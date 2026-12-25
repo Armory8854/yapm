@@ -56,6 +56,15 @@ def getEpisodeLink(entry):
         return enclosures[0]['href']
     return entry['links'][0]['href']
 
+## Raises a RequestException if the server can't be reached
+def fetchChapters(chapters_url, timeout=10):
+    response = requests.get(chapters_url, headers=REQUEST_HEADERS, timeout=timeout)
+    try:
+        return bytes(json.dumps(response.json()['chapters']), 'utf-8')
+    except (ValueError, KeyError, TypeError):
+        print("JSON error for some reason")
+        return ""
+
 def dictCreation(entry, iteration):
     print(entry)
     episode_link = getEpisodeLink(entry)
@@ -65,14 +74,7 @@ def dictCreation(entry, iteration):
     episode_description = str(entry['description'])
     # Podcasts have chapters you know! but only sometimes :(
     try:
-        episode_chapters_url = entry['podcast_chapters']['url']
-        episode_chapters_response = requests.get(episode_chapters_url, headers=REQUEST_HEADERS, timeout=10)
-        try:
-            episode_chapters_json = episode_chapters_response.json()['chapters']
-            episode_chapters = bytes(json.dumps(episode_chapters_json),'utf-8')
-        except:
-            print("JSON error for some reason")
-            episode_chapters = ""
+        episode_chapters = fetchChapters(entry['podcast_chapters']['url'])
     except (KeyError, requests.exceptions.RequestException) as e:
         print(f"{episode_title} has no chapters, or an error occured")
         print(f"{e}")

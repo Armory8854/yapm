@@ -15,7 +15,7 @@
   <a class="show" href="/podcasts?podcast={{ podcast.title|urlencode }}">
     <img src="/{{ podcast.image|urlencode }}" alt="">
     <span class="show-title">{{ podcast.title }}</span>
-    <span class="show-count">{{ unplayed.get(podcast.title, 0) }} unplayed</span>
+    <span class="show-count">{% if unplayed.get(podcast.title) %}{{ unplayed[podcast.title] }} unplayed{% endif %}</span>
   </a>
   {% endfor %}
 </div>
@@ -23,13 +23,13 @@
 <h2>Latest episodes</h2>
 <div class="list">
   {% for episode in latest %}
-  <a class="row" data-episode="{{ episode[12] }}" href="/podcasts?episode={{ episode[12] }}">
-    <img src="/{{ episode[4]|urlencode }}" alt="">
+  <a class="row" data-episode="{{ episode.episode_id }}" href="/podcasts?episode={{ episode.episode_id }}">
+    <img src="/{{ episode.episode_image|urlencode }}" alt="">
     <span class="row-text">
-      <span class="row-title">{{ episode[2] }}</span>
-      <span class="row-meta">{{ episode[0] }} · {{ episode[3]|episode_date }}{% if episode[13] %} · {{ [(episode[13] / 60)|round|int, 1]|max }} min{% endif %}</span>
+      <span class="row-title">{{ episode.episode_title }}</span>
+      <span class="row-meta">{{ episode.podcast_title }} · {{ episode.episode_date|episode_date }}{% if episode.episode_length %} · {{ [(episode.episode_length / 60)|round|int, 1]|max }} min{% endif %}{% if not episode.downloaded %} · Stream{% endif %}</span>
     </span>
-    <span class="row-tag">{% if episode[9] %}Played{% endif %}</span>
+    <span class="row-tag">{% if episode.episode_played %}Played{% endif %}</span>
   </a>
   {% endfor %}
 </div>
