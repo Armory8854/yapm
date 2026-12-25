@@ -7,6 +7,7 @@ const ONLY_DOWNLOADED_KEY = 'yapm-only-downloaded';
 const LAST_EPISODE_KEY = 'yapm-last-episode';
 const LIST_STEP = 100;      // episodes to add to the list at a time
 const DOWNLOAD_CHECK = 3000;  // milliseconds between checks while something downloads
+const PREPARE_SECONDS = 60;    // how long before the end to get the next episode's details
 const PLAY_ICON = 'M8 5v14l11-7z';
 const PAUSE_ICON = 'M6 5h4v14H6zM14 5h4v14h-4z';
 
@@ -81,6 +82,25 @@ async function fetchDetails(id) {
     console.error(error);
     return { chapters: [], description: '' };
   }
+}
+
+// Phones can put the browser to sleep in the silence between two episodes, and then keep
+// pausing the next one. So everything the next one needs is here before this one ends
+let upcoming = null;
+
+function prepareNext() {
+  if (!ready || !(audio.duration - audio.currentTime < PREPARE_SECONDS)) {
+    upcoming = null;
+    return;
+  }
+  const next = findEpisode(currentIndex() + 1, 1);
+  if (!next || upcoming?.id === next.id) return;
+  const prepared = { id: next.id, details: null };
+  upcoming = prepared;
+  // If this fails, the episode still loads the normal way
+  Promise.all([fetchPosition(next.id), fetchDetails(next.id)])
+    .then((details) => { prepared.details = details; })
+    .catch(console.error);
 }
 
 let latestRefresh = 0;
@@ -162,6 +182,8 @@ function metadataLoaded() {
 
 async function loadEpisode(episode, autoplay) {
   savePosition();
+  const prepared = upcoming?.id === episode.id ? upcoming.details : null;
+  upcoming = null;
   ready = false;
   playWhenReady = autoplay;
   current = episode;
@@ -174,8 +196,16 @@ async function loadEpisode(episode, autoplay) {
   const loaded = metadataLoaded();
   audio.src = episode.url;
   audio.load();
+  if (prepared && autoplay) {
+    // Starts at the saved position as soon as there is sound, without ever counting as paused
+    audio.currentTime = prepared[0];
+    audio.play().catch(console.error);
+  }
   try {
-    const [position, details] = await Promise.all([fetchPosition(episode.id), fetchDetails(episode.id), loaded]);
+    const [[position, details]] = await Promise.all([
+      prepared || Promise.all([fetchPosition(episode.id), fetchDetails(episode.id)]),
+      loaded
+    ]);
     // Another episode was picked in the meantime
     if (current.id !== episode.id) return;
     chapters = details.chapters;
@@ -184,7 +214,8 @@ async function loadEpisode(episode, autoplay) {
     // Start over if it was already at the end
     const start = position < audio.duration - 2 ? position : 0;
     lastSaved = position;
-    audio.currentTime = start;
+    // It may already be playing from there
+    if (!prepared || start !== position) audio.currentTime = start;
     ready = true;
     showChapters();
     showProgress();
@@ -565,6 +596,7 @@ function restoreSpeed() {
 function connectAudio() {
   audio.addEventListener('timeupdate', () => {
     showProgress();
+    prepareNext();
     if (!audio.paused && Math.abs(audio.currentTime - lastSaved) >= SAVE_INTERVAL) savePosition();
   });
   audio.addEventListener('seeked', () => savePosition());
