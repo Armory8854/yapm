@@ -715,6 +715,26 @@ nav a:hover, nav a[aria-current] {
     text-align: center;
 }
 
+.support {
+    flex-basis: 100%;
+}
+
+.support summary {
+    padding: 10px 0;
+    color: var(--text-quiet);
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.support form {
+    margin-bottom: 14px;
+}
+
+.support-form {
+    display: flex;
+    gap: 8px;
+}
+
 /* Login */
 .login-form {
     display: flex;

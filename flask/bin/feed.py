@@ -2,7 +2,7 @@ import feedparser
 import gevent
 import requests
 from lxml import etree
-from .util import REQUEST_HEADERS
+from .util import REQUEST_HEADERS, isWebLink
 
 ## True if the episode's audio link is one of these
 def hasLink(entry, links):
@@ -26,10 +26,24 @@ def trimFeed(contents, max_entries, known_links=None):
         entry.getparent().remove(entry)
     return etree.tostring(root, encoding="utf-8", xml_declaration=True)
 
+## The podcast's own support link, "" if it has none, or None if the feed can't be read.
+## feedparser only keeps the last one, but the first is the main one
+def findSupportLink(contents):
+    try:
+        root = etree.fromstring(contents, etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True))
+    except etree.XMLSyntaxError:
+        return None
+    for channel in root.iter("{*}channel"):
+        links = [(funding.get("url") or "").strip() for funding in channel.findall("{*}funding")]
+        return next(filter(isWebLink, links), "")
+    return ""
+
 def parseFeed(contents, url, max_entries, known_links):
     if max_entries is not None:
         contents = trimFeed(contents, max_entries, known_links)
-    return feedparser.parse(contents, response_headers={"content-location": url})
+    feed = feedparser.parse(contents, response_headers={"content-location": url})
+    feed["support_link"] = findSupportLink(contents)
+    return feed
 
 ## Reading a feed with hundreds of episodes takes a Raspberry Pi over 30 seconds.
 ## That would freeze the player and make Gunicorn restart the app, so only read the

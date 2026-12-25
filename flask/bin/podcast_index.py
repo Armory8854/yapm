@@ -139,20 +139,3 @@ def newPodcastSourceLN(db_file, podcast_title, value_list):
         cur.execute(command, (values))
         con.commit()
         con.close()
-
-
-
-def getFundingLink(podcast_index_id):
-    print(str(f"Searching for {podcast_index_id} Value Link..."))
-    search_url = str(f"https://api.podcastindex.org/api/1.0/podcasts/byfeedid?id={podcast_index_id}&pretty")
-    results = getRequest(search_url)
-    try:
-        podcast_funding_link = results['feed']['funding']['url']
-        print(str(f"Pocast Funding link: {podcast_funding_link}"))
-    except KeyError as ke:
-        podcast_funding_link = ""
-        print(str(f"{podcast_index_id} has no funding link. Key Error: {ke}"))
-    except TypeError as te:
-        podcast_funding_link = ""
-        print(str(f"{podcast_index_id} has no funding link. Type Error: {te}"))
-    return podcast_funding_link 

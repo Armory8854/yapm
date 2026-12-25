@@ -110,10 +110,10 @@ async function fetchPosition(id) {
 async function fetchDetails(id) {
   try {
     const response = await apiFetch(`/episode-metadata?episode_id=${id}`);
-    const { episode_chapters: found, episode_description: description } = await response.json();
+    const { episode_chapters: found, episode_description: description, support_link: support } = await response.json();
     // The server's way of saying there are none
     const none = !found || (found.length === 1 && found[0].title === 'No Chapters');
-    return { chapters: none ? [] : found, description };
+    return { chapters: none ? [] : found, description, support };
   } catch (error) {
     console.error(error);
     return { chapters: [], description: '' };
@@ -247,6 +247,7 @@ async function loadEpisode(episode, autoplay) {
     chapters = details.chapters;
     // The server has already removed anything unsafe from this
     byId('description-full-text').innerHTML = details.description;
+    showSupport(byId('support-podcast'), byId('support-podcast'), details.support);
     // Start over if it was already at the end
     const start = position < audio.duration - 2 ? position : 0;
     lastSaved = position;
@@ -452,6 +453,12 @@ function episodeDetails(episode) {
   return details.join(' · ');
 }
 
+// Hides the button if the podcast has no support link
+function showSupport(link, container, url) {
+  container.hidden = !url;
+  if (url) link.href = url;
+}
+
 function showEpisode(episode) {
   byId('player-bar').hidden = false;
   byId('song-title').textContent = episode.name;
@@ -460,6 +467,7 @@ function showEpisode(episode) {
   byId('song-image').src = episode.cover_art_url;
   byId('bar-image').src = episode.cover_art_url;
   byId('description-full-text').replaceChildren();
+  byId('support-podcast').hidden = true;
   byId('chapter-name').textContent = '';
   showChapters();
   showTitle();
@@ -537,6 +545,8 @@ function showEpisodeList() {
     for (const chip of byId('podcast-filters').children) {
       chip.setAttribute('aria-pressed', chip.dataset.podcast === podcast);
     }
+    const chip = [...byId('podcast-filters').children].find((other) => other.dataset.podcast === podcast);
+    showSupport(byId('support-shown').firstElementChild, byId('support-shown'), chip?.dataset.support);
   }
   markEpisodes();
 }

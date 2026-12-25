@@ -7,7 +7,7 @@ import traceback
 from gevent.pool import Pool
 from .feed import readFeed
 from .parser import dateParser, dictCreation, getEpisodeLink
-from .db import insertEntry, downloadSearch, episodeMissing, gatherDownloadLimits, gatherEpisodeLinks, gatherKnownEpisodes, gatherSettings, getEpisodeDB, insertListedEpisodes, podcastDownloaded, updateEpisodeLink
+from .db import insertEntry, downloadSearch, episodeMissing, gatherDownloadLimits, gatherEpisodeLinks, gatherKnownEpisodes, gatherSettings, getEpisodeDB, insertListedEpisodes, podcastDownloaded, saveFeedSupportLink, updateEpisodeLink
 from .downloader import EpisodeMissing, episodeDownload
 from .episode_extras import episodeLength, fetchChaptersOnce, fetchImageOnce, saveEpisodeExtras
 from .ntfy import ntfyMessage, ntfyDownloadFinished, ntfyDownloadFailed, ntfyEpisodeMissing
@@ -64,6 +64,8 @@ def updateFeed(db_file, url, limit):
     # Reading a long feed is slow, so the podcast may have been removed in the meantime
     if url not in gatherDownloadLimits(db_file):
         return set()
+    if feed['support_link'] is not None:
+        saveFeedSupportLink(db_file, url, feed['support_link'])
     podcast_title = feed['feed']['title']
     entries = feed.entries[:newest]
     podcast_image = str("static/image/" + podcast_title + ".jpg")
