@@ -124,6 +124,7 @@ function setUpPage() {
   setUpSettings();
   // Picks up episodes that finished downloading, and ones played on another device
   refreshEpisodes();
+  checkDownloads();
 }
 
 function setUpSettings() {
@@ -135,7 +136,7 @@ function setUpSettings() {
   showMax();
   document.querySelectorAll('[data-step]').forEach((button) => {
     button.addEventListener('click', () => {
-      max.value = Math.max(1, (Number(max.value) || 1) + Number(button.dataset.step));
+      max.value = Math.max(0, (Number(max.value) || 0) + Number(button.dataset.step));
     });
   });
   // The number is only for "Newest", and Save only shows once something changed

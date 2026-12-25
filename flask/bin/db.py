@@ -28,6 +28,8 @@ init_episodes_command = """ CREATE TABLE IF NOT EXISTS episodes(
     episode_length INTEGER,
     missing_count INTEGER DEFAULT 0,
     retry_after INTEGER DEFAULT 0,
+    chapters_url TEXT,
+    image_url TEXT,
     UNIQUE(podcast_title, episode_title, episode_date),
     FOREIGN KEY(podcast_title) REFERENCES podcasts(podcast_title)
 );"""
@@ -71,7 +73,10 @@ def addNewColumns(db_file):
         # How often the server said the episode does not exist, and when to ask again
         ("episodes", "missing_count", "INTEGER DEFAULT 0"),
         ("episodes", "retry_after", "INTEGER DEFAULT 0"),
-        # Empty uses the setting for all podcasts, 0 is every episode
+        # Fetched when the episode is first played or downloaded, then emptied
+        ("episodes", "chapters_url", "TEXT"),
+        ("episodes", "image_url", "TEXT"),
+        # Empty uses the setting for all podcasts, 0 is every episode, -1 is none
         ("podcasts", "download_limit", "INTEGER"),
     ]
     con = sqlite3.connect(db_file)
@@ -147,6 +152,46 @@ def insertEntry(db_file, podcast_title, episode_link, episode_title, episode_dat
     values = podcast_title, episode_link, episode_title, episode_date, episode_image, str(episode_description), str(file_path), "0", "0", "0", episode_chapters
     executeDB(db_file, command, values)
 
+## Lists episodes that can be streamed or downloaded later. All at once, because there can be hundreds
+def insertListedEpisodes(db_file, rows):
+    con = sqlite3.connect(db_file)
+    con.executemany("""INSERT OR IGNORE INTO episodes(podcast_title, episode_link, episode_title, episode_date, episode_image, episode_description, episode_length, chapters_url, image_url, file_path, episode_played, downloaded, current_progress, episode_chapters)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, 0, 0, '')""", rows)
+    con.commit()
+    con.close()
+
+## Audio links of every saved episode
+def gatherEpisodeLinks(db_file):
+    con = sqlite3.connect(db_file)
+    links = {row[0] for row in con.execute("SELECT episode_link FROM episodes WHERE episode_link!=''")}
+    con.close()
+    return links
+
+## One episode as a dictionary, or None
+def getEpisodeDB(db_file, episode_id):
+    con = sqlite3.connect(db_file)
+    con.row_factory = sqlite3.Row
+    row = con.execute("SELECT * FROM episodes WHERE episode_id=?", (episode_id,)).fetchone()
+    con.close()
+    return dict(row) if row else None
+
+## Every episode that can be played, newest first. Leaves out ones that are gone from their server.
+## Descriptions and chapters are left out because they are long
+def gatherPlayableEpisodes(db_file, limit=-1):
+    con = sqlite3.connect(db_file)
+    con.row_factory = sqlite3.Row
+    rows = con.execute("""SELECT episode_id, podcast_title, episode_title, episode_date, episode_image, episode_link, file_path, downloaded, episode_played, episode_length
+        FROM episodes WHERE downloaded=1 OR (COALESCE(missing_count, 0)=0 AND (episode_link LIKE 'http://%' OR episode_link LIKE 'https://%'))
+        ORDER BY episode_date DESC, episode_id LIMIT ?""", (limit,)).fetchall()
+    con.close()
+    return [dict(row) for row in rows]
+
+def saveChapters(db_file, episode_id, episode_chapters):
+    executeDB(db_file, "UPDATE episodes SET episode_chapters=?, chapters_url=NULL WHERE episode_id=?", (episode_chapters, episode_id))
+
+def saveImage(db_file, episode_id, episode_image):
+    executeDB(db_file, "UPDATE episodes SET episode_image=?, image_url=NULL WHERE episode_id=?", (episode_image, episode_id))
+
 ## None keeps what is already saved
 def updateEpisodeExtras(db_file, podcast_title, episode_title, episode_date, episode_length, episode_image):
     command = """UPDATE episodes SET episode_length=COALESCE(?, episode_length), episode_image=COALESCE(?, episode_image)
@@ -188,7 +233,7 @@ def countMissing(db_file):
     con.close()
     return dict(rows)
 
-## Each podcast's own limit by feed link: None for the default, 0 for every episode
+## Each podcast's own limit by feed link: None for the default, 0 for every episode, -1 for none
 def gatherDownloadLimits(db_file):
     con = sqlite3.connect(db_file)
     rows = con.execute("SELECT podcast_url, download_limit FROM podcasts;").fetchall()
@@ -325,7 +370,7 @@ def getChaptersDB(db_file, episode_id):
     result = cur.fetchone()
     result = result[0]
     print(result)
-    if len(result) > 0:
+    if result:
         result = json.loads(result)
         print(f"{result} is NOT Null")
     else:

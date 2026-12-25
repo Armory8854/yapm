@@ -65,6 +65,11 @@ $ gunicorn --bind "0.0.0.0:8000" \
   --log-level info wsgi:app
 ```
 
+# Streaming
+Every episode in a podcast's feed is listed on the Episodes page. Episodes that are not downloaded have a Stream and a Download button. A stream plays straight from the podcast's own server to your browser, so nothing is saved on yours except your position, which carries over if you download the episode later.
+
+To only stream, set "Newest episodes to get" to 0 in Settings, or choose "None, only list" for a single podcast.
+
 # Login
 The first time you open YAPM it asks you to create a username and password. Do this right after starting it, because whoever gets there first creates the login. Logins last 30 days.
 

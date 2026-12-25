@@ -7,9 +7,10 @@ import nh3
 import schedule
 from flask import Flask, render_template, request, url_for, flash, redirect, send_file, request, jsonify
 from bin.auth import initAuth
-from bin.new_podcast_download import downloadNewFunction
+from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, updateFeedNow
 from bin.new_podcast_source import newPodcastSource
-from bin.db import initDB, gatherSettings, updateDB, gatherDownloadedPodcasts, removePodcastSource, gatherPodcastSources, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit
+from bin.episode_extras import fetchChaptersOnce
+from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import searchForPodcasts
 from bin.restore import syncOPML, restoreFromDisk
@@ -56,8 +57,11 @@ def create_app():
             flash("Could not read that feed. Check that it is a podcast RSS link.", "error")
             return False
         exportToOPML(db_file, opml_file)
-        backgroundDownload(wait=True)
-        flash(f"Added {podcast_title}. Its episodes show up once they are downloaded.")
+        def listAndDownload():
+            updateFeedNow(db_file, podcast_url)
+            safeDownload(wait=True)
+        threading.Thread(target=listAndDownload, daemon=True).start()
+        flash(f"Added {podcast_title}. Its episodes show up in a moment.")
         return True
 
     @app.template_filter("episode_date")
@@ -75,7 +79,7 @@ def create_app():
     @app.route("/")
     def index(name=None):
         meta_dict = indexMetaGathering(db_file)
-        latest = sorted(gatherDownloadedPodcasts(db_file), key=lambda row: row[3] or "", reverse=True)[:6]
+        latest = gatherPlayableEpisodes(db_file, 6)
         return render_template('index.html', meta_dict=meta_dict, unplayed=countUnplayed(db_file), latest=latest)
 
     @app.route("/settings")
@@ -111,27 +115,43 @@ def create_app():
     def podcasts(name=None):
         return render_template('podcasts.html', podcast_titles=gatherPodcastSources(db_file)[0])
 
-    # Everything the player needs, newest first. Descriptions are left out because they are long
+    # Everything the player needs, newest first. Episodes that are not downloaded play from the podcast's own server
     @app.route("/episodes")
     def episodes(name=None):
-        rows = sorted(gatherDownloadedPodcasts(db_file), key=lambda row: row[3] or "", reverse=True)
-        return jsonify([{
-            "id": row[12],
-            "name": row[2],
-            "artist": row[0],
-            "url": "/" + quote(row[8]),
-            "cover_art_url": "/" + quote(row[4]),
-            "date_text": episodeDate(row[3]),
-            "played": row[9],
-            "length": row[13],
-        } for row in rows])
+        response = jsonify([{
+            "id": row["episode_id"],
+            "name": row["episode_title"],
+            "artist": row["podcast_title"],
+            "url": "/" + quote(row["file_path"]) if row["downloaded"] else row["episode_link"],
+            "downloaded": bool(row["downloaded"]),
+            "cover_art_url": "/" + quote(row["episode_image"]),
+            "date_text": episodeDate(row["episode_date"]),
+            "played": row["episode_played"],
+            "length": row["episode_length"],
+        } for row in gatherPlayableEpisodes(db_file)])
+        # Whole feeds make this long, so the browser only gets it again if something changed
+        response.headers["Cache-Control"] = "private, no-cache"
+        response.add_etag()
+        return response.make_conditional(request)
+
+    # Ids of the episodes that are downloading or waiting to
+    @app.route("/downloading")
+    def downloading_now(name=None):
+        return jsonify(sorted(downloading))
+
+    @app.route("/download-episode", methods=["POST"])
+    def download_episode(name=None):
+        episode_id = request.json.get('episode_id')
+        if not isinstance(episode_id, int) or not downloadEpisode(db_file, episode_id):
+            return jsonify(error="No such episode"), 404
+        return jsonify(episode_id=episode_id)
 
     # Could get a GET request to change how settings are queried
     # Not as urgent though compared to other sections
     @app.route("/settings-update", methods=[ 'POST' ])
     def settings_update(name=None):
         rfg = request.form.get
-        max_downloads = max(rfg('max_downloads', 1, type=int), 1)
+        max_downloads = max(rfg('max_downloads', 1, type=int), 0)
         # A checkbox is only sent when it is checked
         download_all = 1 if rfg('download_all') else 0
         download_dir = rfg('download_dir', '').strip().rstrip("/") or "static/podcasts"
@@ -147,17 +167,22 @@ def create_app():
         limit = None
         if choice == "all":
             limit = 0
+        elif choice == "none":
+            limit = NO_DOWNLOADS
         elif choice == "some":
             limit = max(request.form.get('limit', 1, type=int), 1)
         setDownloadLimit(db_file, request.form.get('podcast-url'), limit)
         backgroundDownload(wait=True)
-        flash("Saved. Any episodes that are missing are downloading now.")
+        if limit == NO_DOWNLOADS:
+            flash("Saved. New episodes are listed, but only download when you pick them.")
+        else:
+            flash("Saved. Any episodes that are missing are downloading now.")
         return redirect(url_for('settings') + "#podcasts")
 
     @app.route("/download-new", methods=["POST"])
     def download_new(name=None):
         backgroundDownload()
-        flash("Checking for new episodes. They show up here once they are downloaded.")
+        flash("Checking for new episodes. They show up here in a moment.")
         return redirect(url_for('index'))
 
     @app.route("/episode-played",methods=['POST'])
@@ -219,13 +244,14 @@ def create_app():
             return redirect(url_for('settings'))
         exportToOPML(db_file, opml_file)
         backgroundDownload(wait=True)
-        flash("Podcasts imported. Their episodes show up once they are downloaded.")
+        flash("Podcasts imported. Their episodes show up in a moment.")
         return redirect(url_for('index'))
 
     # Future proofing this for any possible future additions
     @app.route("/episode-metadata",methods=['GET'])
     def episode_metadata(name=None):
         episode_id = request.args.get('episode_id')
+        fetchChaptersOnce(db_file, episode_id)
         # Descriptions are shown as HTML, so strip anything that could run code
         description = nh3.clean(getDescriptionDB(db_file, episode_id))
         return jsonify(episode_id=episode_id, episode_chapters=getChaptersDB(db_file, episode_id), episode_description=description)

@@ -340,6 +340,32 @@ nav a:hover, nav a[aria-current] {
     border-radius: 6px;
 }
 
+.row-main {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 14px;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+}
+
+.row-actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
+}
+
+.button.small {
+    padding: 0 14px;
+    font-size: 14px;
+}
+
+#more-episodes {
+    margin: 16px 0;
+}
+
 .row-text {
     flex: 1;
 }
@@ -394,6 +420,7 @@ nav a:hover, nav a[aria-current] {
     align-items: center;
     gap: 10px;
     min-height: 44px;
+    margin-right: 20px;
     margin-bottom: 8px;
     cursor: pointer;
 }
@@ -735,6 +762,19 @@ nav a:hover, nav a[aria-current] {
     .shows {
         grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
         gap: 4px;
+    }
+
+    /* Under the title, which would have no room next to them */
+    .row {
+        flex-wrap: wrap;
+    }
+
+    .row-main {
+        flex-basis: 100%;
+    }
+
+    .row-actions {
+        padding-left: 66px;
     }
 
     .player-bar {
