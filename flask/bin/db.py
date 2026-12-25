@@ -30,6 +30,7 @@ init_episodes_command = """ CREATE TABLE IF NOT EXISTS episodes(
     retry_after INTEGER DEFAULT 0,
     chapters_url TEXT,
     image_url TEXT,
+    progress_time REAL DEFAULT 0,
     UNIQUE(podcast_title, episode_title, episode_date),
     FOREIGN KEY(podcast_title) REFERENCES podcasts(podcast_title)
 );"""
@@ -76,6 +77,8 @@ def addNewColumns(db_file):
         # Fetched when the episode is first played or downloaded, then emptied
         ("episodes", "chapters_url", "TEXT"),
         ("episodes", "image_url", "TEXT"),
+        # When the position was reached, so one that arrives late can't replace a newer one
+        ("episodes", "progress_time", "REAL DEFAULT 0"),
         # Empty uses the setting for all podcasts, 0 is every episode, -1 is none
         ("podcasts", "download_limit", "INTEGER"),
     ]
@@ -334,13 +337,15 @@ def episodePlayedDB(db_file, episode_id):
     con.commit()
     con.close()
 
-def currentTimeDB(db_file, episode_id, current_time_post):
+## The age is how many seconds ago the player was at this position
+def currentTimeDB(db_file, episode_id, current_time_post, age=0):
     current_time_post = int(current_time_post) 
     print(f"Current Time: {current_time_post}")
     con = sqlite3.connect(db_file)
     cur = con.cursor()
-    command = "UPDATE episodes SET current_progress=? WHERE episode_id=?"
-    cur.execute(command, (current_time_post, episode_id))
+    progress_time = time.time() - max(age, 0)
+    command = "UPDATE episodes SET current_progress=?, progress_time=? WHERE episode_id=? AND COALESCE(progress_time, 0)<=?"
+    cur.execute(command, (current_time_post, progress_time, episode_id, progress_time))
     con.commit()
     con.close()
 
