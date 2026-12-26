@@ -15,7 +15,7 @@
   <a class="show" href="/podcasts?podcast={{ podcast.title|urlencode }}">
     <img src="/{{ podcast.image|urlencode }}" alt="">
     <span class="show-title">{{ podcast.title }}</span>
-    <span class="show-count">{% if unplayed.get(podcast.title) %}{{ unplayed[podcast.title] }} unplayed{% endif %}</span>
+    <span class="show-count">{{ unplayed.get(podcast.title, 0) }} unplayed</span>
   </a>
   {% endfor %}
 </div>

@@ -10,7 +10,7 @@ from bin.auth import initAuth
 from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, updateFeedNow
 from bin.new_podcast_source import newPodcastSource
 from bin.episode_extras import fetchChaptersOnce
-from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodePlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst
+from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst
 from bin.util import isWebLink
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import searchForPodcasts
@@ -209,12 +209,15 @@ def create_app():
         flash("Checking for new episodes. They show up here in a moment.")
         return redirect(url_for('index'))
 
+    # Takes one episode_id or a list of episode_ids. Marks them as played unless "played" is false
     @app.route("/episode-played",methods=['POST'])
     def episode_played(name=None):
         data = request.json.get
-        episode_id = data('episode_id')
-        episodePlayedDB(db_file, episode_id)
-        return jsonify(episode_id=episode_id)
+        episode_ids = data('episode_ids', [data('episode_id')])
+        if not isinstance(episode_ids, list) or not all(isinstance(episode_id, int) for episode_id in episode_ids):
+            return jsonify(error="No such episode"), 400
+        episodesPlayedDB(db_file, episode_ids, data('played', True))
+        return jsonify(episode_ids=episode_ids)
 
     @app.route("/current-time", methods=['POST', 'GET'])
     def current_time(name=None):

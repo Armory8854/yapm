@@ -371,6 +371,79 @@ nav a:hover, nav a[aria-current] {
     fill: currentColor;
 }
 
+/* Three dots, drawn because not every font has them */
+.round.more::before {
+    content: "";
+    display: block;
+    width: 4px;
+    height: 4px;
+    margin: auto;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 -7px currentColor, 0 7px currentColor;
+}
+
+.list-tools {
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+/* Stays in view while scrolling through the list */
+.select-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 8px 0;
+    background: var(--ground);
+}
+
+#select-count {
+    min-width: 90px;
+    font-weight: 600;
+}
+
+.selecting .row-actions, .selecting .more {
+    display: none;
+}
+
+.selecting .row-main::before {
+    content: "";
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border: 2px solid var(--border);
+    border-radius: 6px;
+}
+
+.selecting .row-main[aria-pressed=true]::before {
+    border-color: var(--orange);
+    background: var(--orange) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 10l4 4 8-8' fill='none' stroke='%231d2021' stroke-width='3'/%3E%3C/svg%3E");
+}
+
+dialog {
+    width: min(400px, calc(100vw - 32px));
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--text);
+}
+
+dialog::backdrop {
+    background: rgb(0 0 0 / 0.6);
+}
+
+.menu {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 20px;
+}
+
+.menu .row-title {
+    margin: 0 0 6px;
+}
+
 #more-episodes {
     margin: 16px 0;
 }
@@ -518,9 +591,22 @@ nav a:hover, nav a[aria-current] {
 }
 
 /* Player bar */
-.player-bar {
+.bottom {
     position: sticky;
     bottom: 0;
+    z-index: 2;
+}
+
+.toast {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 24px 4px 32px;
+    background: var(--raised);
+}
+
+.player-bar {
     padding: 8px 32px max(12px, env(safe-area-inset-bottom));
     background: var(--ground-deep);
 }
@@ -798,20 +884,27 @@ nav a:hover, nav a[aria-current] {
         gap: 4px;
     }
 
+    /* Leaves room for only Cancel next to it */
+    #select-count {
+        flex: 1 1 calc(100% - 100px);
+    }
+
     /* Under the title, which would have no room next to them */
     .row {
         flex-wrap: wrap;
     }
 
     .row-main {
-        flex-basis: 100%;
+        flex-basis: calc(100% - 58px);
     }
 
     .row-actions {
+        order: 1;
+        flex-basis: 100%;
         padding-left: 66px;
     }
 
-    .player-bar {
+    .player-bar, .toast {
         padding-right: 16px;
         padding-left: 16px;
     }
