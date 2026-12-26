@@ -1,5 +1,7 @@
 // The player. It is on every page, and pages.js keeps it there while the page changes
 const SAVE_INTERVAL = 10;  // seconds of playback between saves
+const CATCH_UP_INTERVAL = 30000;  // milliseconds between checks for a newer position while paused
+const TAKE_OVER_TIME = 60000;     // milliseconds after pressing play that a newer position is still used
 const SKIP_SECONDS = 30;
 const SPEED_KEY = 'yapm-speed';
 const HIDE_PLAYED_KEY = 'yapm-hide-played';
@@ -37,6 +39,17 @@ let ready = false;          // the episode is loaded and at its saved position
 let playWhenReady = false;
 let lastSaved = null;       // whole seconds, as stored in the database
 let pendingSave = Promise.resolve();
+
+// Only one window at a time can save the position of an episode, the last one where play was pressed.
+// A name for this one. It is new every time YAPM is opened
+const DEVICE = Math.random().toString(36).slice(2) + Date.now().toString(36);
+let holding = false;        // the server knows that this window has the episode
+let movedAway = false;      // another window took it
+let takingOver = false;     // asking the server for it right now
+let turn = 0;               // goes up each time, to ignore answers from before
+let pressedAt = 0;          // when play was pressed, 0 if it wasn't yet
+let lastTry = 0;
+let picked = false;         // the user chose this position, so it is not replaced by a saved one
 
 // Server //
 
@@ -77,7 +90,15 @@ async function sendUnsaved(id) {
     if (entry.time) {
       // The age lets the server ignore this if another device has saved since
       const age = (Date.now() - entry.time) / 1000;
-      await post('/current-time', { episode_id: Number(id), current_time: entry.seconds, age });
+      const { device, claim } = entry;
+      const sentTurn = turn;
+      const response = await post('/current-time', { episode_id: Number(id), current_time: entry.seconds, age, device, claim });
+      const { taken } = await response.json();
+      if (device === DEVICE && Number(id) === current?.id && sentTurn === turn) {
+        if (!taken) holding = true;
+        else if (holding) moveAway();
+        else if (!audio.paused) takeOver();
+      }
     }
     if (entry.played) await post('/episode-played', { episode_id: Number(id) });
     // Something newer may have come in while this was on its way
@@ -102,9 +123,95 @@ function savePosition() {
   // A finished episode starts from the beginning if it is ever played again
   const seconds = audio.ended ? 0 : audio.currentTime;
   // Before ready, the position is still 0 and would overwrite the real one
-  if (!ready || Math.floor(seconds) === lastSaved) return;
+  if (!ready) return;
+  if (holding) picked = false;
+  if (Math.floor(seconds) === lastSaved) return;
+  if (!holding) {
+    // The browser can also start playing by itself, for example after a phone call
+    if (!pressedAt && !audio.paused) pressed();
+    // Saves again after the server has answered
+    if (!pressedAt || takingOver) return;
+  }
   lastSaved = Math.floor(seconds);
-  pendingSave = save(current.id, { seconds, time: Date.now() });
+  // Without a connection, this only counts if no other window has taken the episode since.
+  // A place the user picked always counts, and so does playing here for a while
+  const early = Date.now() - pressedAt < TAKE_OVER_TIME;
+  pendingSave = save(current.id, { seconds, time: Date.now(), device: DEVICE, claim: !holding && (picked || !early) });
+  // There may still be a newer position on the server
+  if (!holding && early && !audio.paused && Date.now() - lastTry > SAVE_INTERVAL * 1000) takeOver();
+}
+
+// Goes to a position from the server. Starts over if that is already at the end
+function goToSaved(position) {
+  lastSaved = position;
+  audio.currentTime = position < audio.duration - 2 ? position : 0;
+  showProgress();
+}
+
+// Tells the server that the episode is played here now, and goes on from where another window left it
+async function takeOver() {
+  const { id } = current;
+  const thisTurn = ++turn;
+  // Then the server's position can be older than the one here
+  const sending = Boolean(unsaved[id]?.time);
+  holding = false;
+  takingOver = true;
+  lastTry = Date.now();
+  try {
+    const response = await apiFetch('/take-over', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ episode_id: id, device: DEVICE }),
+      signal: AbortSignal.timeout(5000)
+    });
+    const { position, other } = await response.json();
+    if (thisTurn !== turn) return;
+    takingOver = false;
+    holding = true;
+    // Jumping would be confusing if it has been playing here for a while
+    const early = Date.now() - pressedAt < TAKE_OVER_TIME;
+    if (position !== lastSaved && early && !picked && (other || !sending)) goToSaved(position);
+    else savePosition();
+  } catch (error) {
+    // Plays on from here. savePosition tries again
+    console.error(error);
+    if (thisTurn !== turn) return;
+    takingOver = false;
+    savePosition();
+  }
+}
+
+function pressed() {
+  pressedAt = Date.now();
+  movedAway = false;
+  return takeOver();
+}
+
+function moveAway() {
+  holding = false;
+  movedAway = true;
+  pressedAt = 0;
+  picked = false;
+  pause();
+  byId('chapter-name').textContent = 'Playing somewhere else. Press play to go on here';
+}
+
+// While paused, follows what another window saved
+async function catchUp() {
+  const idle = () => ready && !document.hidden && audio.paused && !audio.error && !seeking && !takingOver && !picked && !unsaved[current.id]?.time;
+  if (!idle()) return;
+  const { id } = current;
+  const thisTurn = turn;
+  const before = lastSaved;
+  try {
+    const position = await fetchPosition(id);
+    if (!idle() || id !== current.id || thisTurn !== turn || before !== lastSaved || position === lastSaved) return;
+    holding = false;
+    pressedAt = 0;
+    goToSaved(position);
+  } catch (error) {
+    console.error(error);
+  }
 }
 
 async function fetchPosition(id) {
@@ -322,7 +429,7 @@ function markAll() {
 
 let downloadTimer = null;
 let latestCheck = 0;
-const picked = new Set();  // downloads started here, to tell the user if one fails
+const pickedDownloads = new Set();  // downloads started here, to tell the user if one fails
 
 // Keeps checking until nothing is downloading, and gets the new list when something finished
 async function checkDownloads() {
@@ -337,7 +444,7 @@ async function checkDownloads() {
     markEpisodes();
     for (const id of finished) {
       const failed = !episodes.find((episode) => episode.id === id)?.downloaded;
-      if (picked.delete(id) && failed) showNotice('An episode could not be downloaded. It may be gone, or the disk may be full.');
+      if (pickedDownloads.delete(id) && failed) showNotice('An episode could not be downloaded. It may be gone, or the disk may be full.');
     }
   } catch (error) {
     console.error(error);
@@ -362,7 +469,7 @@ async function downloadEpisode(id) {
     showNotice('Could not start that download. Check your connection and try again.');
     return;
   }
-  picked.add(id);
+  pickedDownloads.add(id);
   checkDownloads();
 }
 
@@ -380,6 +487,9 @@ async function loadEpisode(episode, autoplay) {
   const prepared = upcoming?.id === episode.id ? upcoming.details : null;
   upcoming = null;
   ready = false;
+  turn++;
+  holding = movedAway = takingOver = picked = false;
+  pressedAt = 0;
   playWhenReady = autoplay;
   current = episode;
   chapters = [];
@@ -433,7 +543,11 @@ function play() {
     return;
   }
   // Browsers refuse to play until the user has clicked something
-  if (ready) audio.play().catch(console.error);
+  if (!ready) return;
+  // Starts right away, because a phone may not allow it after waiting for the server
+  audio.play().catch(console.error);
+  // Still paused if the browser did not allow it
+  if (!audio.paused) pressed();
 }
 
 function pause() {
@@ -451,7 +565,16 @@ function togglePlay() {
 
 function seekTo(seconds) {
   if (!ready) return;
+  picked = true;
   audio.currentTime = Math.min(Math.max(seconds, 0), audio.duration);
+  if (audio.paused) pressed();
+}
+
+// From the newest position, which can be from another window
+async function skip(seconds) {
+  if (!ready) return;
+  if (audio.paused) await pressed();
+  seekTo(audio.currentTime + seconds);
 }
 
 const isHidden = (episode, podcast) => Boolean((podcast && episode.artist !== podcast) || (hidePlayed && episode.played));
@@ -573,7 +696,7 @@ function showProgress() {
   }
   byId('total-time').textContent = formatTime(duration);
   // After an error, a message is in place of the chapter
-  if (!ready || audio.error) return;
+  if (!ready || audio.error || movedAway) return;
   const index = currentChapter();
   const name = index === -1 ? '' : `· ${chapters[index].title}`;
   if (byId('chapter-name').textContent === name) return;
@@ -883,8 +1006,10 @@ function connectAudio() {
   window.addEventListener('pagehide', () => savePosition());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) savePosition();
-    else sendAllUnsaved();
+    else sendAllUnsaved().then(catchUp);
   });
+  window.addEventListener('focus', catchUp);
+  setInterval(catchUp, CATCH_UP_INTERVAL);
   window.addEventListener('online', sendAllUnsaved);
 }
 
@@ -892,8 +1017,8 @@ function connectButtons() {
   const actions = {
     'previous-episode': playPrevious,
     'next-episode': playNext,
-    'skip-backward': () => seekTo(audio.currentTime - SKIP_SECONDS),
-    'skip-forward': () => seekTo(audio.currentTime + SKIP_SECONDS),
+    'skip-backward': () => skip(-SKIP_SECONDS),
+    'skip-forward': () => skip(SKIP_SECONDS),
     'toggle-play': togglePlay,
     'open-player': togglePlayerView,
     'close-player': togglePlayerView
@@ -918,8 +1043,8 @@ function connectMediaSession() {
   const actions = {
     play: play,
     pause: pause,
-    seekbackward: () => seekTo(audio.currentTime - SKIP_SECONDS),
-    seekforward: () => seekTo(audio.currentTime + SKIP_SECONDS),
+    seekbackward: () => skip(-SKIP_SECONDS),
+    seekforward: () => skip(SKIP_SECONDS),
     nexttrack: playNext,
     previoustrack: playPrevious,
     seekto: (details) => seekTo(details.seekTime)

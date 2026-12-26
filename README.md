@@ -67,6 +67,9 @@ Every episode in a podcast's feed is listed on the Episodes page. Episodes that 
 
 To only stream, set "Newest episodes to get" to 0 in Settings, or choose "None, only list" for a single podcast.
 
+# Listening on more than one device
+You can leave YAPM open on several devices. Pressing play goes on from where you last listened, on any of them. If the same episode is still playing somewhere else, it pauses there within about 10 seconds.
+
 # Marking episodes as played
 YAPM marks an episode as played when it ends. On the Episodes page you can also do it yourself:
 

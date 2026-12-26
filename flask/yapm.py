@@ -10,7 +10,7 @@ from bin.auth import initAuth
 from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, updateFeedNow
 from bin.new_podcast_source import newPodcastSource
 from bin.episode_extras import fetchChaptersOnce
-from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst
+from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst
 from bin.util import isWebLink
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import searchForPodcasts
@@ -226,13 +226,21 @@ def create_app():
             episode_id = data('episode_id')
             current_time_post = data('current_time')
             print(episode_id, current_time_post)
-            currentTimeDB(db_file, episode_id, current_time_post, float(data('age') or 0))
-            return jsonify(current_time_post=current_time_post)
+            taken = currentTimeDB(db_file, episode_id, current_time_post, float(data('age') or 0), data('device'), bool(data('claim')))
+            return jsonify(current_time_post=current_time_post, taken=taken)
         if request.method == 'GET':
             episode_id = request.args.get('episode_id')
             current_time_get = getCurrentTimeDB(db_file, episode_id)
-            print(current_time_get)
             return jsonify(current_time_get=current_time_get)
+
+    # Sent when the user presses play. The window that was playing this episode stops at its next save
+    @app.route("/take-over", methods=['POST'])
+    def take_over(name=None):
+        device = request.json.get('device')
+        found = takeOverDB(db_file, request.json.get('episode_id'), device) if device else None
+        if not found:
+            return jsonify(error="No such episode"), 404
+        return jsonify(position=found[0], other=found[1])
 
     # I need to combine new & remove source to use a method variable
     # That said method should be "add" or "remove", with the method changing logic

@@ -34,6 +34,7 @@ init_episodes_command = """ CREATE TABLE IF NOT EXISTS episodes(
     chapters_url TEXT,
     image_url TEXT,
     progress_time REAL DEFAULT 0,
+    progress_device TEXT,
     UNIQUE(podcast_title, episode_title, episode_date),
     FOREIGN KEY(podcast_title) REFERENCES podcasts(podcast_title)
 );"""
@@ -82,6 +83,8 @@ def addNewColumns(db_file):
         ("episodes", "image_url", "TEXT"),
         # When the position was reached, so one that arrives late can't replace a newer one
         ("episodes", "progress_time", "REAL DEFAULT 0"),
+        # The window where play was pressed last. Others can't change the position
+        ("episodes", "progress_device", "TEXT"),
         # Empty uses the setting for all podcasts, 0 is every episode, -1 is none
         ("podcasts", "download_limit", "INTEGER"),
         # Added by the user, and used instead of the feed's own link in podcast_value_link
@@ -413,17 +416,33 @@ def episodesPlayedDB(db_file, episode_ids, played=True):
     con.commit()
     con.close()
 
-## The age is how many seconds ago the player was at this position
-def currentTimeDB(db_file, episode_id, current_time_post, age=0):
+## The age is how many seconds ago the player was at this position. Only the window that has the
+## episode can save, unless it claims it. Returns True if another window has it
+def currentTimeDB(db_file, episode_id, current_time_post, age=0, device=None, claim=False):
     current_time_post = int(current_time_post) 
     print(f"Current Time: {current_time_post}")
     con = sqlite3.connect(db_file)
     cur = con.cursor()
     progress_time = time.time() - max(age, 0)
-    command = "UPDATE episodes SET current_progress=?, progress_time=? WHERE episode_id=? AND COALESCE(progress_time, 0)<=?"
-    cur.execute(command, (current_time_post, progress_time, episode_id, progress_time))
+    # Pages from before windows had a name send none, and those can always save
+    command = """UPDATE episodes SET current_progress=?, progress_time=?, progress_device=COALESCE(?, progress_device)
+        WHERE episode_id=? AND COALESCE(progress_time, 0)<=? AND (? OR ? IS NULL OR COALESCE(progress_device, ?)=?)"""
+    cur.execute(command, (current_time_post, progress_time, device, episode_id, progress_time, claim, device, device, device))
     con.commit()
+    row = cur.execute("SELECT progress_device FROM episodes WHERE episode_id=?", (episode_id,)).fetchone()
     con.close()
+    return bool(device and row and row[0] and row[0] != device)
+
+## Gives the episode to this window. Returns the saved position and if another window had it, or None
+def takeOverDB(db_file, episode_id, device):
+    con = sqlite3.connect(db_file, isolation_level=None)
+    # Nothing can save between reading and changing it
+    con.execute("BEGIN IMMEDIATE")
+    row = con.execute("SELECT current_progress, progress_device FROM episodes WHERE episode_id=?", (episode_id,)).fetchone()
+    con.execute("UPDATE episodes SET progress_device=? WHERE episode_id=?", (device, episode_id))
+    con.execute("COMMIT")
+    con.close()
+    return (row[0] or 0, row[1] != device) if row else None
 
 def getCurrentTimeDB(db_file, episode_id):
     con = sqlite3.connect(db_file)
@@ -431,9 +450,7 @@ def getCurrentTimeDB(db_file, episode_id):
     command = "SELECT current_progress FROM episodes WHERE episode_id=?"
     cur.execute(command, (episode_id,))
     result = cur.fetchone()
-    print(result)
     current_time_get = result[0]
-    print(current_time_get)
     con.close()
     return current_time_get
 
