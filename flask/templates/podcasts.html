@@ -10,7 +10,17 @@
 <p id="support-shown" hidden><a class="button primary" target="_blank" rel="noopener noreferrer">Support this podcast</a></p>
 <label class="check"><input type="checkbox" id="hide-played">Hide played</label>
 <label class="check"><input type="checkbox" id="only-downloaded">Only downloaded</label>
-<button class="button small" id="list-order" title="Change the order. Episodes also play in this order"></button>
+<div class="buttons list-tools" id="list-tools">
+  <button class="button small" id="list-order" title="Change the order. Episodes also play in this order"></button>
+  <button class="button small" id="select-episodes">Select</button>
+  <button class="button small" id="mark-all">Mark all played</button>
+</div>
+<div class="buttons list-tools select-bar" id="select-bar" role="group" aria-label="Selected episodes" hidden>
+  <span id="select-count" role="status"></span>
+  <button class="button small" id="select-cancel">Cancel</button>
+  <button class="button small" id="select-played">Mark played</button>
+  <button class="button small" id="select-unplayed">Mark unplayed</button>
+</div>
 <div class="list" id="song-list"></div>
 <button class="button" id="more-episodes" hidden>Show more</button>
 <p class="quiet" id="no-episodes" hidden>No episodes to show.</p>

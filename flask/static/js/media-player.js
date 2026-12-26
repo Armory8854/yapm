@@ -8,6 +8,7 @@ const UNSAVED_KEY = 'yapm-unsaved';
 const LAST_EPISODE_KEY = 'yapm-last-episode';
 const LIST_STEP = 100;      // episodes to add to the list at a time
 const DOWNLOAD_CHECK = 3000;  // milliseconds between checks while something downloads
+const UNDO_TIME = 10000;       // milliseconds that marking episodes can be undone
 const PREPARE_SECONDS = 60;    // how long before the end to get the next episode's details
 const PLAY_ICON = 'M8 5v14l11-7z';
 const PAUSE_ICON = 'M6 5h4v14H6zM14 5h4v14h-4z';
@@ -25,6 +26,9 @@ let hidePlayed = localStorage.getItem(HIDE_PLAYED_KEY) === '1';
 let onlyDownloaded = localStorage.getItem(ONLY_DOWNLOADED_KEY) === '1';
 let oldestFirst = [];        // podcasts that are listed and played oldest first, '' for the list of all
 let pendingOrder = Promise.resolve();
+let pendingMarks = Promise.resolve();
+let playedChanges = 0;       // goes up when a played mark changes here or is saved
+let selected = null;         // ids of the selected episodes, or null when not selecting
 let downloading = new Set();  // ids of episodes that are on their way
 let pageTitle = document.title;
 let seeking = false;        // the progress bar is being dragged
@@ -79,6 +83,7 @@ async function sendUnsaved(id) {
     // Something newer may have come in while this was on its way
     if (unsaved[id] !== entry) return;
     delete unsaved[id];
+    if (entry.played) playedChanges++;
     localStorage.setItem(UNSAVED_KEY, JSON.stringify(unsaved));
   } catch (error) {
     console.error(error);
@@ -146,14 +151,22 @@ let latestRefresh = 0;
 async function refreshEpisodes() {
   const refresh = ++latestRefresh;
   try {
-    // An order that was just changed has to be saved before asking for it
+    // Anything that was just changed has to be saved before asking for it
     await pendingOrder;
+    // More can be marked while waiting
+    let marks;
+    do {
+      marks = pendingMarks;
+      await marks;
+    } while (marks !== pendingMarks);
+    const changes = playedChanges;
     const [found, order] = await Promise.all(['/episodes', '/oldest-first'].map(async (url) => (await apiFetch(url)).json()));
     if (refresh !== latestRefresh) return;
+    // Something was marked while the server was answering, so the answer may be too old
+    if (changes !== playedChanges) return refreshEpisodes();
     oldestFirst = order;
-    // Something can finish here while the server is still answering
-    const played = new Set(episodes.filter((episode) => episode.played).map((episode) => episode.id));
-    for (const episode of found) episode.played = episode.played || played.has(episode.id) ? 1 : 0;
+    // Finished here, but the server does not know it yet
+    for (const episode of found) if (unsaved[episode.id]?.played) episode.played = 1;
     episodes = found;
     // Keeps playing even if it was removed
     current = episodes.find((episode) => episode.id === current?.id) || current;
@@ -162,6 +175,147 @@ async function refreshEpisodes() {
   } catch (error) {
     console.error(error);
   }
+}
+
+// Played marks //
+
+const countEpisodes = (count) => `${count} ${count === 1 ? 'episode' : 'episodes'}`;
+
+function setPlayed(ids, played) {
+  const changing = new Set(ids);
+  playedChanges++;
+  for (const episode of episodes) if (changing.has(episode.id)) episode.played = played ? 1 : 0;
+  // A mark from finishing an episode that is still waiting to be sent would undo this
+  for (const id of ids) if (unsaved[id]?.played) unsaved[id] = { ...unsaved[id], played: undefined };
+  localStorage.setItem(UNSAVED_KEY, JSON.stringify(unsaved));
+  showEpisodeList();
+}
+
+// One after the other, so that an undo can't overtake what it undoes
+function sendPlayed(ids, played) {
+  setPlayed(ids, played);
+  pendingMarks = pendingMarks.then(() => apiFetch('/episode-played', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ episode_ids: ids, played })
+  })).catch((error) => {
+    console.error(error);
+    setPlayed(ids, !played);
+    hideUndo();
+    showNotice('Could not save that. Check your connection and try again.');
+  });
+}
+
+let undoTimer = null;
+let undo = null;
+
+function hideUndo() {
+  clearTimeout(undoTimer);
+  byId('played-toast').hidden = true;
+}
+
+// Marks these episodes, and offers to undo it. Leaves out ones that are already marked that way
+function markPlayed(marked, played) {
+  const ids = marked.filter((episode) => Boolean(episode.played) !== played).map((episode) => episode.id);
+  if (!ids.length) return;
+  sendPlayed(ids, played);
+  undo = () => sendPlayed(ids, !played);
+  byId('played-toast').hidden = false;
+  byId('played-text').textContent = `${countEpisodes(ids.length)} marked as ${played ? 'played' : 'unplayed'}`;
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(hideUndo, UNDO_TIME);
+}
+
+// Played or unplayed episodes of the same podcast that came out before this one, in any order of the list
+function olderEpisodes(id, played) {
+  const index = episodes.findIndex((episode) => episode.id === id);
+  return episodes.slice(index + 1).filter((episode) => episode.artist === episodes[index].artist && Boolean(episode.played) === played);
+}
+
+let menuEpisode = null;
+
+function openMenu(id) {
+  menuEpisode = episodes.find((episode) => episode.id === id);
+  if (!menuEpisode) return;
+  byId('menu-title').textContent = menuEpisode.name;
+  byId('menu-played').textContent = menuEpisode.played ? 'Mark as unplayed' : 'Mark as played';
+  for (const [button, played] of [['menu-older-played', true], ['menu-older-unplayed', false]]) {
+    // Only the ones that would change
+    const count = olderEpisodes(id, !played).length;
+    byId(button).hidden = !count;
+    byId(button).textContent = `Mark ${countEpisodes(count)} before this as ${played ? 'played' : 'unplayed'}`;
+  }
+  byId('episode-menu').showModal();
+}
+
+function connectMenu() {
+  const menu = byId('episode-menu');
+  // Read again when clicked, because the list can change while the menu is open
+  const find = () => episodes.find((episode) => episode.id === menuEpisode.id);
+  byId('menu-played').addEventListener('click', () => {
+    menu.close();
+    if (find()) markPlayed([find()], !menuEpisode.played);
+  });
+  for (const [button, played] of [['menu-older-played', true], ['menu-older-unplayed', false]]) {
+    byId(button).addEventListener('click', () => {
+      menu.close();
+      if (find()) markPlayed(olderEpisodes(menuEpisode.id, !played), played);
+    });
+  }
+  byId('menu-close').addEventListener('click', () => menu.close());
+  // A click next to the menu counts as one on the dialog itself
+  menu.addEventListener('click', (event) => {
+    if (event.target === menu) menu.close();
+  });
+  window.addEventListener('popstate', () => menu.close());
+  byId('played-undo').addEventListener('click', () => {
+    hideUndo();
+    undo();
+  });
+}
+
+// Selecting //
+
+function setSelecting(on) {
+  selected = on ? new Set() : null;
+  showSelection();
+  byId(on ? 'select-cancel' : 'select-episodes').focus({ preventScroll: true });
+}
+
+function toggleSelected(id) {
+  if (!selected.delete(id)) selected.add(id);
+  showSelection();
+}
+
+function showSelection() {
+  const list = byId('song-list');
+  list.classList.toggle('selecting', Boolean(selected));
+  byId('list-tools').hidden = Boolean(selected);
+  byId('select-bar').hidden = !selected;
+  for (const row of list.children) {
+    const main = row.querySelector('.row-main');
+    if (selected) main.setAttribute('aria-pressed', selected.has(Number(row.dataset.episode)));
+    else main.removeAttribute('aria-pressed');
+  }
+  byId('select-count').textContent = `${selected?.size || 0} selected`;
+  byId('select-played').disabled = byId('select-unplayed').disabled = !selected?.size;
+}
+
+function markSelected(played) {
+  const marked = episodes.filter((episode) => selected.has(episode.id));
+  setSelecting(false);
+  markPlayed(marked, played);
+}
+
+const allPlayed = (list) => list.length > 0 && list.every((episode) => episode.played);
+
+// Everything the list is showing, also what is behind "Show more". Unplayed if all of it is played already
+function markAll() {
+  const listed = listedEpisodes();
+  const played = !allPlayed(listed);
+  const changing = listed.filter((episode) => Boolean(episode.played) !== played);
+  const question = `Mark ${countEpisodes(changing.length)}${onlyDownloaded ? ' that you downloaded' : ''} from ${shownPodcast() || 'all your podcasts'} as ${played ? 'played' : 'unplayed'}?`;
+  if (confirm(question)) markPlayed(changing, played);
 }
 
 // Downloads //
@@ -516,7 +670,10 @@ function createRow(episode) {
     text.append(line);
   }
   main.append(image, text, tag);
-  main.addEventListener('click', () => pickEpisode(episode.id, shownPodcast()));
+  main.addEventListener('click', () => {
+    if (selected) toggleSelected(episode.id);
+    else pickEpisode(episode.id, shownPodcast());
+  });
   row.append(main);
   if (!episode.downloaded) {
     const actions = document.createElement('span');
@@ -534,7 +691,19 @@ function createRow(episode) {
     }
     row.append(actions);
   }
+  const more = document.createElement('button');
+  more.className = 'round more';
+  more.title = 'More';
+  more.setAttribute('aria-label', `More for ${episode.name}`);
+  more.addEventListener('click', () => openMenu(episode.id));
+  row.append(more);
   return row;
+}
+
+// The episodes that belong in the list on the Episodes page, newest first
+function listedEpisodes() {
+  const podcast = shownPodcast();
+  return episodes.filter((episode) => !isHidden(episode, podcast) && (episode.downloaded || !onlyDownloaded));
 }
 
 // Only on the Episodes page
@@ -542,7 +711,7 @@ function showEpisodeList() {
   const list = byId('song-list');
   if (list) {
     const podcast = shownPodcast();
-    const matching = episodes.filter((episode) => !isHidden(episode, podcast) && (episode.downloaded || !onlyDownloaded));
+    const matching = listedEpisodes();
     const reversed = oldestFirst.includes(podcast);
     if (reversed) matching.reverse();
     byId('list-order').textContent = reversed ? '↑ Oldest first' : '↓ Newest first';
@@ -556,6 +725,12 @@ function showEpisodeList() {
       list.replaceChildren(...shown.map(createRow));
     }
     byId('no-episodes').hidden = shown.length > 0;
+    byId('mark-all').textContent = allPlayed(matching) ? 'Mark all unplayed' : 'Mark all played';
+    byId('mark-all').disabled = !matching.length;
+    byId('select-episodes').disabled = !shown.length;
+    // Only what is on the screen can stay selected
+    if (selected) selected = new Set(shown.map((episode) => episode.id).filter((id) => selected.has(id)));
+    showSelection();
     for (const chip of byId('podcast-filters').children) {
       chip.setAttribute('aria-pressed', chip.dataset.podcast === podcast);
     }
@@ -595,6 +770,7 @@ function markEpisodes() {
 }
 
 function setUpEpisodeList() {
+  selected = null;
   if (!byId('song-list')) return;
   const checkbox = byId('hide-played');
   checkbox.checked = hidePlayed;
@@ -619,6 +795,11 @@ function setUpEpisodeList() {
       showNotice('Could not save the order. Check your connection and try again.');
     });
   });
+  byId('select-episodes').addEventListener('click', () => setSelecting(true));
+  byId('select-cancel').addEventListener('click', () => setSelecting(false));
+  byId('select-played').addEventListener('click', () => markSelected(true));
+  byId('select-unplayed').addEventListener('click', () => markSelected(false));
+  byId('mark-all').addEventListener('click', markAll);
   byId('more-episodes').addEventListener('click', () => {
     const { dataset } = byId('song-list');
     dataset.limit = (Number(dataset.limit) || LIST_STEP) + LIST_STEP;
@@ -630,6 +811,7 @@ function setUpEpisodeList() {
       history.replaceState(history.state, '', podcast ? `?podcast=${encodeURIComponent(podcast)}` : window.location.pathname);
       shownPage = window.location.pathname + window.location.search;
       delete byId('song-list').dataset.limit;
+      selected = null;
       showEpisodeList();
     });
   }
@@ -756,4 +938,5 @@ pendingSave = sendAllUnsaved();
 restoreSpeed();
 connectAudio();
 connectButtons();
+connectMenu();
 connectMediaSession();

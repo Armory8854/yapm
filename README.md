@@ -67,6 +67,15 @@ Every episode in a podcast's feed is listed on the Episodes page. Episodes that 
 
 To only stream, set "Newest episodes to get" to 0 in Settings, or choose "None, only list" for a single podcast.
 
+# Marking episodes as played
+YAPM marks an episode as played when it ends. On the Episodes page you can also do it yourself:
+
+- The ⋮ button next to an episode marks it as played or unplayed, or does the same for every episode of that podcast from before it.
+- **Select** lets you pick several episodes and mark them together.
+- **Mark all played** marks everything in the list you are looking at. Once all of it is played, the button marks it as unplayed instead.
+
+You can undo each of these for 10 seconds.
+
 # Supporting podcasts
 Podcasts with a support link in their feed get a **Support this podcast** button in the player and on the Episodes page. For the others, YAPM uses the Patreon, Ko-fi or Buy Me a Coffee page that at least half of their newest episodes mention. If a page is only mentioned now and then, Settings suggests it instead, because it may be a guest's. You can also set the link yourself in Settings. YAPM only opens the page and never handles money.
 

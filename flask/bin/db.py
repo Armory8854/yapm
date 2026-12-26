@@ -189,13 +189,16 @@ def getEpisodeDB(db_file, episode_id):
     con.close()
     return dict(row) if row else None
 
+# Downloaded, or still on its server so it can be streamed
+PLAYABLE = "(downloaded=1 OR (COALESCE(missing_count, 0)=0 AND (episode_link LIKE 'http://%' OR episode_link LIKE 'https://%')))"
+
 ## Every episode that can be played, newest first. Leaves out ones that are gone from their server.
 ## Descriptions and chapters are left out because they are long
 def gatherPlayableEpisodes(db_file, limit=-1):
     con = sqlite3.connect(db_file)
     con.row_factory = sqlite3.Row
     rows = con.execute("""SELECT episode_id, podcast_title, episode_title, episode_date, episode_image, episode_link, file_path, downloaded, episode_played, episode_length
-        FROM episodes WHERE downloaded=1 OR (COALESCE(missing_count, 0)=0 AND (episode_link LIKE 'http://%' OR episode_link LIKE 'https://%'))
+        FROM episodes WHERE """ + PLAYABLE + """
         ORDER BY episode_date DESC, episode_id LIMIT ?""", (limit,)).fetchall()
     con.close()
     return [dict(row) for row in rows]
@@ -402,11 +405,11 @@ def gatherDownloadedPodcasts(db_file):
     return downloaded_podcasts
 
 ## Javascript DB Functions 
-def episodePlayedDB(db_file, episode_id):
+## Marks episodes as played, or as not played
+def episodesPlayedDB(db_file, episode_ids, played=True):
     con = sqlite3.connect(db_file)
-    cur = con.cursor()
     command = "UPDATE episodes SET episode_played=? WHERE episode_id=?"
-    cur.execute(command, (1, episode_id))
+    con.executemany(command, [(1 if played else 0, episode_id) for episode_id in episode_ids])
     con.commit()
     con.close()
 
@@ -460,10 +463,10 @@ def getChaptersDB(db_file, episode_id):
     con.close()
     return result
 
-## How many downloaded episodes of each podcast have not been played
+## How many episodes of each podcast have not been played, downloaded or not
 def countUnplayed(db_file):
     con = sqlite3.connect(db_file)
-    rows = con.execute("SELECT podcast_title, COUNT(*) FROM episodes WHERE downloaded=1 AND episode_played=0 GROUP BY podcast_title;").fetchall()
+    rows = con.execute("SELECT podcast_title, COUNT(*) FROM episodes WHERE " + PLAYABLE + " AND episode_played=0 GROUP BY podcast_title;").fetchall()
     con.close()
     return dict(rows)
 
