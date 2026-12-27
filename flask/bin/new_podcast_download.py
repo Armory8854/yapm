@@ -4,18 +4,19 @@ import shutil
 import threading
 import time
 import traceback
+from datetime import date, timedelta
 from gevent.pool import Pool
 from .feed import readFeed
 from .parser import dateParser, dictCreation, getEpisodeLink
 from .db import insertEntry, downloadSearch, episodeMissing, gatherDownloadLimits, gatherEpisodeLinks, gatherKnownEpisodes, gatherSettings, getEpisodeDB, insertListedEpisodes, podcastDownloaded, saveFeedSupportLink, updateEpisodeLink
 from .downloader import EpisodeMissing, episodeDownload
 from .episode_extras import episodeLength, fetchChaptersOnce, fetchImageOnce, saveEpisodeExtras
-from .ntfy import ntfyMessage, ntfyDownloadFinished, ntfyDownloadFailed, ntfyEpisodeMissing
+from .ntfy import ntfyMessage, ntfyNewEpisodes, ntfyDownloadFailed, ntfyEpisodeMissing
 
 # More than this mostly makes a Raspberry Pi's SD card the bottleneck
 PARALLEL_DOWNLOADS = 3
-# With more downloads than this, only the summary at the end is sent
-MAX_NOTIFICATIONS = 10
+# An episode this many days old can still be news, if it is added to the feed late
+NEWS_DAYS = 7
 # Stop before the disk is full, or the database could break
 MIN_FREE_SPACE = 2 * 1024 ** 3
 # A limit that only lists episodes, to stream or download by hand
@@ -36,7 +37,8 @@ def downloadLimit(settings_dict, podcast_limit):
         return podcast_limit
     return 0 if settings_dict['download_all'] == 1 else settings_dict['max_downloads'] or NO_DOWNLOADS
 
-## Saves episodes outside the limit without fetching anything else for them
+## Saves episodes outside the limit without fetching anything else for them.
+## Returns the (link, title, date) of the ones that were not known yet
 def listEpisodes(db_file, podcast_title, podcast_image, entries, known):
     rows = []
     for entry in entries:
@@ -56,11 +58,25 @@ def listEpisodes(db_file, podcast_title, podcast_image, entries, known):
             print(f"Skipping an episode of {podcast_title}: {e!r}")
     if rows:
         insertListedEpisodes(db_file, rows)
+    return [(row[1], row[2], row[3]) for row in rows]
+
+## Tells the user what a podcast released. added is a list of (link, title, date)
+def announceEpisodes(db_file, podcast_title, added, known, known_links):
+    # Everything is new right after subscribing
+    if not known:
+        return
+    newest_known = max(key[1] for key in known)
+    recent = (date.today() - timedelta(days=NEWS_DAYS)).isoformat()
+    # A known link is an old episode with a new title. Old dates are a back catalog that was added
+    released = [title for link, title, day in added if link not in known_links and day >= min(newest_known, recent)]
+    if released:
+        ntfyNewEpisodes(gatherSettings(db_file)['ntfy_url'], podcast_title, released)
 
 ## Saves what is new in a feed. Returns the (podcast, title, date) of every episode within the limit
 def updateFeed(db_file, url, limit):
     newest = None if limit == 0 else max(limit, 0)
-    feed = readFeed(url, newest, gatherEpisodeLinks(db_file))
+    known_links = gatherEpisodeLinks(db_file)
+    feed = readFeed(url, newest, known_links)
     # Reading a long feed is slow, so the podcast may have been removed in the meantime
     if url not in gatherDownloadLimits(db_file):
         return set()
@@ -71,6 +87,7 @@ def updateFeed(db_file, url, limit):
     podcast_image = str("static/image/" + podcast_title + ".jpg")
     known = gatherKnownEpisodes(db_file, podcast_title)
     wanted = set()
+    added = []
     for i, entry in enumerate(entries):
         # One odd episode should not stop the rest of the feed
         try:
@@ -80,6 +97,7 @@ def updateFeed(db_file, url, limit):
                 episode_link, episode_title, episode_date, episode_description, episode_chapters = dictCreation(entry, i)
                 # The file path is not known until the episode is downloaded
                 insertEntry(db_file, podcast_title, episode_link, episode_title, episode_date, podcast_image, episode_description, "", episode_chapters)
+                added.append((episode_link, episode_title, episode_date))
             elif not row[7] and row[1] != getEpisodeLink(entry):
                 updateEpisodeLink(db_file, row[12], getEpisodeLink(entry))
             # Known episodes are only looked at again if something is still missing
@@ -89,7 +107,8 @@ def updateFeed(db_file, url, limit):
         except Exception as e:
             print(f"Skipping an episode of {podcast_title}: {e!r}")
     if newest is not None:
-        listEpisodes(db_file, podcast_title, podcast_image, feed.entries[newest:], known)
+        added += listEpisodes(db_file, podcast_title, podcast_image, feed.entries[newest:], known)
+    announceEpisodes(db_file, podcast_title, added, known, known_links)
     return wanted
 
 ## Lists a podcast's episodes right away, without waiting for downloads that are running
@@ -167,9 +186,6 @@ def newPodcastDownload(db_file, new_podcast, url, limit, download_dir, ntfy_url,
     finally:
         downloading.discard(episode_id)
     results["finished"] += 1
-    # A whole back catalog would be hundreds of notifications
-    if results["queued"] <= MAX_NOTIFICATIONS:
-        ntfyDownloadFinished(ntfy_url, podcast_title, episode_title)
 
 def downloadPicked(db_file, episode_id):
     try:
@@ -184,14 +200,11 @@ def downloadPicked(db_file, episode_id):
             if isDiskFull(download_dir):
                 ntfyMessage(ntfy_url, f"The disk is almost full, so {name[0]} - {name[1]} was not downloaded")
                 return
-            if not saveEpisode(db_file, episode_id, name[0], episode['episode_link'], name[1], episode['episode_date'], download_dir, ntfy_url):
-                return
+            saveEpisode(db_file, episode_id, name[0], episode['episode_link'], name[1], episode['episode_date'], download_dir, ntfy_url)
     except Exception:
         traceback.print_exc()
-        return
     finally:
         downloading.discard(episode_id)
-    ntfyDownloadFinished(ntfy_url, *name)
 
 ## Downloads one episode in the background, whatever the limits are. Returns False if there is no such episode
 def downloadEpisode(db_file, episode_id):
@@ -221,16 +234,15 @@ def downloadNewFunction(db_file, wait=False):
         download_dir = settings_dict['download_dir']
         ntfy_url = settings_dict['ntfy_url']
         queue = newPodcastDLDB(db_file, settings_dict)
-        results = {"queued": len(queue), "finished": 0, "disk full": 0}
+        results = {"finished": 0, "disk full": 0}
         pool = Pool(PARALLEL_DOWNLOADS)
         for new_podcast, url, limit in queue:
             pool.spawn(newPodcastDownload, db_file, new_podcast, url, limit, download_dir, ntfy_url, results)
         pool.join()
         duration = time.time() - start_time
-        print("Duration: " + str(duration))
+        print(f"Downloads finished: {results['finished']} of {len(queue)} in {round(duration)} seconds")
         if results["disk full"]:
             print(f"DISK ALMOST FULL: skipped {results['disk full']} episodes")
             ntfyMessage(ntfy_url, f"The disk is almost full, so {results['disk full']} episodes were not downloaded")
-        ntfyMessage(ntfy_url, f"Downloads finished: {results['finished']} new. Total time {round(duration)} seconds")
     finally:
         download_lock.release()
