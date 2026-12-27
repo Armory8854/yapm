@@ -67,6 +67,9 @@ Every episode in a podcast's feed is listed on the Episodes page. Episodes that 
 
 To only stream, set "Newest episodes to get" to 0 in Settings, or choose "None, only list" for a single podcast.
 
+# Notifications
+YAPM checks for new episodes every hour. With an [ntfy](https://ntfy.sh) server set in Settings, it tells you which ones came out, in one message for each podcast. It also tells you when a download fails or the disk is almost full. Subscribe to the topic `yapm` in the ntfy app, or leave the address empty to turn this off.
+
 # Listening on more than one device
 You can leave YAPM open on several devices. Pressing play goes on from where you last listened, on any of them. If the same episode is still playing somewhere else, it pauses there within about 10 seconds.
 
