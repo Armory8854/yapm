@@ -23,6 +23,17 @@
       <input type="text" id="download_dir" name="download_dir" value="{{ settings.download_dir }}" autocapitalize="none" required>
     </section>
     <section class="panel">
+      <h2>Playback</h2>
+      <div class="setting">
+        <label for="played_percent"><strong>Mark as played at (%)</strong><small>How far into an episode it counts as played, from 50 to 100. 100 is only at the very end.</small></label>
+        <span class="stepper">
+          <button class="button" type="button" data-step="-1" aria-label="Earlier">−</button>
+          <input type="number" id="played_percent" name="played_percent" min="50" max="100" step="1" value="{{ settings.played_percent }}" required>
+          <button class="button" type="button" data-step="1" aria-label="Later">+</button>
+        </span>
+      </div>
+    </section>
+    <section class="panel">
       <h2>Notifications</h2>
       <p class="quiet">Tells you about new episodes, and when a download goes wrong. In the ntfy app, subscribe to <strong>yapm</strong> on this server. Leave it empty to turn notifications off.</p>
       <label class="field-label" for="ntfy_url">ntfy server address</label>

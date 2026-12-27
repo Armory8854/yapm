@@ -35,6 +35,8 @@ let downloading = new Set();  // ids of episodes that are on their way
 let pageTitle = document.title;
 let seeking = false;        // the progress bar is being dragged
 let lockScreenTime = 0;     // the position that the lock screen was last told
+let playedPercent = 100;    // how far into an episode it counts as played, from the settings
+let pastMark = false;       // the episode got that far, so it is not marked again until it goes back
 let chapters = [];
 let ready = false;          // the episode is loaded and at its saved position
 let playWhenReady = false;
@@ -268,11 +270,12 @@ async function refreshEpisodes() {
       await marks;
     } while (marks !== pendingMarks);
     const changes = playedChanges;
-    const [found, order] = await Promise.all(['/episodes', '/oldest-first'].map(async (url) => (await apiFetch(url)).json()));
+    const [found, order, percent] = await Promise.all(['/episodes', '/oldest-first', '/played-percent'].map(async (url) => (await apiFetch(url)).json()));
     if (refresh !== latestRefresh) return;
     // Something was marked while the server was answering, so the answer may be too old
     if (changes !== playedChanges) return refreshEpisodes();
     oldestFirst = order;
+    playedPercent = percent;
     // Finished here, but the server does not know it yet
     for (const episode of found) if (unsaved[episode.id]?.played) episode.played = 1;
     episodes = found;
@@ -489,6 +492,7 @@ async function loadEpisode(episode, autoplay) {
   upcoming = null;
   ready = false;
   seeking = false;
+  pastMark = false;
   turn++;
   holding = movedAway = takingOver = picked = false;
   pressedAt = 0;
@@ -610,13 +614,26 @@ function playPrevious() {
   if (previous) loadEpisode(previous, true);
 }
 
-function episodeEnded() {
-  savePosition();
+function finishEpisode() {
   save(current.id, { played: true });
   current.played = 1;
+  showEpisodeList();
+}
+
+// Many episodes end with credits or ads that people skip. Marks only once, so that
+// marking it as unplayed again during those still works
+function checkPlayed() {
+  if (!ready || audio.paused) return;
+  const past = audio.currentTime >= audio.duration * playedPercent / 100;
+  if (past && !pastMark && !current.played) finishEpisode();
+  pastMark = past;
+}
+
+function episodeEnded() {
+  savePosition();
   playWhenReady = false;
   const next = episodeAfter(1);
-  showEpisodeList();
+  finishEpisode();
   if (next) loadEpisode(next, true);
 }
 
@@ -986,6 +1003,7 @@ function connectAudio() {
   audio.addEventListener('timeupdate', () => {
     showProgress();
     prepareNext();
+    checkPlayed();
     if (!audio.paused && Math.abs(audio.currentTime - lastSaved) >= SAVE_INTERVAL) savePosition();
     // Phones can miss the update when the next episode starts, and then stay at the end of the last one
     if (Math.abs(audio.currentTime - lockScreenTime) >= SAVE_INTERVAL) showLockScreenPosition();
