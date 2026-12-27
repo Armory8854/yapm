@@ -1,5 +1,4 @@
 import feedparser
-import gevent
 import requests
 from lxml import etree
 from .util import REQUEST_HEADERS, isWebLink
@@ -46,9 +45,8 @@ def parseFeed(contents, url, max_entries, known_links):
     return feed
 
 ## Reading a feed with hundreds of episodes takes a Raspberry Pi over 30 seconds.
-## That would freeze the player and make Gunicorn restart the app, so only read the
-## episodes that are needed (None for all), and do it in a real thread
+## So only read the episodes that are needed (None for all)
 def readFeed(url, max_entries=None, known_links=None):
     response = requests.get(url, headers=REQUEST_HEADERS, timeout=(10, 60))
     response.raise_for_status()
-    return gevent.get_hub().threadpool.apply(parseFeed, (response.content, response.url, max_entries, known_links))
+    return parseFeed(response.content, response.url, max_entries, known_links)

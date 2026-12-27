@@ -1,4 +1,4 @@
-FROM docker.io/python:3.10-alpine
+FROM docker.io/python:3.14-alpine
 
 COPY flask/ /app
 COPY requirements.txt /app/requirements.txt
@@ -14,5 +14,6 @@ ENV PYTHONUNBUFFERED=1
 
 EXPOSE 8000
 
-# Keep this at 1 worker: each worker runs its own hourly download scheduler
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--worker-class", "gevent", "--log-level", "info", "wsgi:app"]
+# Keep this at 1 worker: each worker runs its own hourly download scheduler.
+# Every open audio player can keep a thread busy, so there are plenty. Unused ones cost almost nothing
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--worker-class", "gthread", "--threads", "32", "--log-level", "info", "wsgi:app"]

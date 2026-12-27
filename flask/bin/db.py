@@ -493,7 +493,6 @@ def countUnplayed(db_file):
 # Settings #
 ## Gather all settings as a dictionary for use anywhere
 def gatherSettings(db_file):
-    global settings_dict
     settings_dict = {}
     con = sqlite3.connect(db_file)
     cur = con.cursor()

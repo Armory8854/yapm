@@ -1,11 +1,10 @@
-import gevent
 import os
 import shutil
 import threading
 import time
 import traceback
 from datetime import date, timedelta
-from gevent.pool import Pool
+from multiprocessing.pool import ThreadPool
 from .feed import readFeed
 from .parser import dateParser, dictCreation, getEpisodeLink
 from .db import insertEntry, downloadSearch, episodeMissing, gatherDownloadLimits, gatherEpisodeLinks, gatherKnownEpisodes, gatherSettings, getEpisodeDB, insertListedEpisodes, podcastDownloaded, saveFeedSupportLink, updateEpisodeLink
@@ -30,6 +29,15 @@ waiting_lock = threading.Lock()
 manual_downloads = threading.BoundedSemaphore(PARALLEL_DOWNLOADS)
 # Ids of episodes that are downloading or picked by hand and waiting, so none is downloaded twice at once
 downloading = set()
+downloading_lock = threading.Lock()
+
+## Returns False if the episode is already downloading or waiting to
+def claimDownload(episode_id):
+    with downloading_lock:
+        if episode_id in downloading:
+            return False
+        downloading.add(episode_id)
+        return True
 
 ## 0 means every episode, NO_DOWNLOADS none
 def downloadLimit(settings_dict, podcast_limit):
@@ -42,8 +50,6 @@ def downloadLimit(settings_dict, podcast_limit):
 def listEpisodes(db_file, podcast_title, podcast_image, entries, known):
     rows = []
     for entry in entries:
-        # Hundreds of these take a while, so give the player a turn
-        gevent.sleep(0)
         try:
             episode_link = getEpisodeLink(entry)
             episode_date = dateParser(entry['published'])
@@ -169,14 +175,14 @@ def newPodcastDownload(db_file, new_podcast, url, limit, download_dir, ntfy_url,
     podcast_title, episode_link, episode_title, episode_date = new_podcast[:4]
     episode_id = new_podcast[12]
     # Already picked by hand
-    if episode_id in downloading:
+    if not claimDownload(episode_id):
         return
-    downloading.add(episode_id)
     try:
         if not stillWanted(db_file, url, limit):
             return
         if isDiskFull(download_dir):
-            results["disk full"] += 1
+            with downloading_lock:
+                results["disk full"] += 1
             return
         if not saveEpisode(db_file, episode_id, podcast_title, episode_link, episode_title, episode_date, download_dir, ntfy_url):
             return
@@ -185,7 +191,8 @@ def newPodcastDownload(db_file, new_podcast, url, limit, download_dir, ntfy_url,
         return
     finally:
         downloading.discard(episode_id)
-    results["finished"] += 1
+    with downloading_lock:
+        results["finished"] += 1
 
 def downloadPicked(db_file, episode_id):
     try:
@@ -211,8 +218,7 @@ def downloadEpisode(db_file, episode_id):
     episode = getEpisodeDB(db_file, episode_id)
     if not episode:
         return False
-    if not episode['downloaded'] and episode_id not in downloading:
-        downloading.add(episode_id)
+    if not episode['downloaded'] and claimDownload(episode_id):
         threading.Thread(target=downloadPicked, args=(db_file, episode_id), daemon=True).start()
     return True
 
@@ -235,10 +241,9 @@ def downloadNewFunction(db_file, wait=False):
         ntfy_url = settings_dict['ntfy_url']
         queue = newPodcastDLDB(db_file, settings_dict)
         results = {"finished": 0, "disk full": 0}
-        pool = Pool(PARALLEL_DOWNLOADS)
-        for new_podcast, url, limit in queue:
-            pool.spawn(newPodcastDownload, db_file, new_podcast, url, limit, download_dir, ntfy_url, results)
-        pool.join()
+        with ThreadPool(PARALLEL_DOWNLOADS) as pool:
+            jobs = [(db_file, new_podcast, url, limit, download_dir, ntfy_url, results) for new_podcast, url, limit in queue]
+            pool.starmap(newPodcastDownload, jobs, chunksize=1)
         duration = time.time() - start_time
         print(f"Downloads finished: {results['finished']} of {len(queue)} in {round(duration)} seconds")
         if results["disk full"]:

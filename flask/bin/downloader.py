@@ -1,4 +1,3 @@
-import gevent
 import requests
 import os
 import time
@@ -96,8 +95,6 @@ def episodeDownload(podcast_dir, episode_title, episode_link, episode_date, epis
                 with open(part_path, "wb") as f:
                     for chunk in r.iter_content(chunk_size=1024 * 1024):
                         f.write(chunk)
-                        # Give the player and the other downloads a turn
-                        gevent.sleep(0)
             os.replace(part_path, file_path)
             return file_path
         # Covers requests errors as well as disk errors
