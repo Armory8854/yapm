@@ -145,6 +145,11 @@ def create_app():
             setOldestFirst(db_file, request.json.get('podcast'), 1 if request.json.get('oldest_first') else 0)
         return jsonify(gatherOldestFirst(db_file))
 
+    # How far into an episode the player marks it as played
+    @app.route("/played-percent")
+    def played_percent(name=None):
+        return jsonify(gatherSettings(db_file)["played_percent"])
+
     # Ids of the episodes that are downloading or waiting to
     @app.route("/downloading")
     def downloading_now(name=None):
@@ -167,8 +172,9 @@ def create_app():
         download_all = 1 if rfg('download_all') else 0
         download_dir = rfg('download_dir', '').strip().rstrip("/") or "static/podcasts"
         ntfy_url = rfg('ntfy_url', '').strip().rstrip("/")
+        played_percent = min(max(rfg('played_percent', 95, type=int), 50), 100)
         flash("Settings saved.")
-        updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url)
+        updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url, played_percent)
         return redirect(url_for('settings'))
 
     # How many episodes to get of one podcast

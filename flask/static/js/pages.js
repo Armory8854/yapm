@@ -130,13 +130,14 @@ function setUpPage() {
 function setUpSettings() {
   const all = byId('download_all');
   if (!all) return;
-  const max = byId('max_downloads');
   const showMax = () => { byId('max-downloads-setting').hidden = all.checked; };
   all.addEventListener('change', showMax);
   showMax();
   document.querySelectorAll('[data-step]').forEach((button) => {
     button.addEventListener('click', () => {
-      max.value = Math.max(0, (Number(max.value) || 0) + Number(button.dataset.step));
+      const number = button.parentElement.querySelector('input');
+      const value = (Number(number.value) || 0) + Number(button.dataset.step);
+      number.value = Math.min(Math.max(value, Number(number.min)), Number(number.max || Infinity));
     });
   });
   // The number is only for "Newest", and Save only shows once something changed

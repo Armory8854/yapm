@@ -92,6 +92,8 @@ def addNewColumns(db_file):
         # The order of each podcast's list, and of the list of all podcasts
         ("podcasts", "oldest_first", "INTEGER DEFAULT 0"),
         ("settings", "oldest_first", "INTEGER DEFAULT 0"),
+        # How far into an episode it counts as played, 100 is only at the end
+        ("settings", "played_percent", "INTEGER DEFAULT 95"),
     ]
     con = sqlite3.connect(db_file)
     for table, column, column_type in new_columns:
@@ -134,7 +136,8 @@ def initDB(db_file):
             download_all INT,
             download_dir STR,
             ntfy_url STR,
-            oldest_first INTEGER DEFAULT 0
+            oldest_first INTEGER DEFAULT 0,
+            played_percent INTEGER DEFAULT 95
         );"""
         init_lightning_command = """ CREATE TABLE IF NOT EXISTS lightning(
             podcast_title TEXT,
@@ -505,9 +508,9 @@ def gatherSettings(db_file):
     return settings_dict
 
 ## Udate db, mainly for settings
-def updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url):
-    command = "UPDATE settings SET max_downloads=?, download_all=?, download_dir=?, ntfy_url=?"
-    values = max_downloads, download_all, download_dir, ntfy_url
+def updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url, played_percent):
+    command = "UPDATE settings SET max_downloads=?, download_all=?, download_dir=?, ntfy_url=?, played_percent=?"
+    values = max_downloads, download_all, download_dir, ntfy_url, played_percent
     executeDB(db_file, command, (values))
 
 ## Keep in mind this should remove all EPISODES too!

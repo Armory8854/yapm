@@ -74,7 +74,7 @@ YAPM checks for new episodes every hour. With an [ntfy](https://ntfy.sh) server 
 You can leave YAPM open on several devices. Pressing play goes on from where you last listened, on any of them. If the same episode is still playing somewhere else, it pauses there within about 10 seconds.
 
 # Marking episodes as played
-YAPM marks an episode as played when it ends. On the Episodes page you can also do it yourself:
+YAPM marks an episode as played when you are 95% through it, so you can skip the credits. You can change that in Settings, where 100 means only at the very end. On the Episodes page you can also do it yourself:
 
 - The ⋮ button next to an episode marks it as played or unplayed, or does the same for every episode of that podcast from before it.
 - **Select** lets you pick several episodes and mark them together.
