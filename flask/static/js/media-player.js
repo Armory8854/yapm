@@ -34,6 +34,7 @@ let selected = null;         // ids of the selected episodes, or null when not s
 let downloading = new Set();  // ids of episodes that are on their way
 let pageTitle = document.title;
 let seeking = false;        // the progress bar is being dragged
+let lockScreenTime = 0;     // the position that the lock screen was last told
 let chapters = [];
 let ready = false;          // the episode is loaded and at its saved position
 let playWhenReady = false;
@@ -487,6 +488,7 @@ async function loadEpisode(episode, autoplay) {
   const prepared = upcoming?.id === episode.id ? upcoming.details : null;
   upcoming = null;
   ready = false;
+  seeking = false;
   turn++;
   holding = movedAway = takingOver = picked = false;
   pressedAt = 0;
@@ -728,6 +730,7 @@ function setPageTitle(title) {
 function showLockScreenPosition() {
   if (!ready || !('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
   if (!Number.isFinite(audio.duration)) return;
+  lockScreenTime = audio.currentTime;
   navigator.mediaSession.setPositionState({
     duration: audio.duration,
     playbackRate: audio.playbackRate,
@@ -984,6 +987,8 @@ function connectAudio() {
     showProgress();
     prepareNext();
     if (!audio.paused && Math.abs(audio.currentTime - lastSaved) >= SAVE_INTERVAL) savePosition();
+    // Phones can miss the update when the next episode starts, and then stay at the end of the last one
+    if (Math.abs(audio.currentTime - lockScreenTime) >= SAVE_INTERVAL) showLockScreenPosition();
   });
   audio.addEventListener('seeked', () => savePosition());
   for (const name of ['seeked', 'playing', 'pause', 'ratechange', 'durationchange']) {
@@ -1035,6 +1040,16 @@ function connectButtons() {
     seeking = false;
     seekTo(Number(bar.value));
   });
+  // A touch can stop without a change, for example when it turns into scrolling or the phone locks.
+  // The bar would then never move again. The delay lets a real change go first
+  const stopSeeking = () => setTimeout(() => {
+    seeking = false;
+    showProgress();
+  });
+  for (const name of ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'blur']) {
+    bar.addEventListener(name, stopSeeking);
+  }
+  document.addEventListener('visibilitychange', stopSeeking);
 }
 
 // Lock screen, headphones and media keys
