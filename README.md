@@ -77,6 +77,9 @@ You can leave YAPM open on several devices. Pressing play goes on from where you
 # Finding episodes
 The search box on the Episodes page looks for words in the names of episodes and podcasts. It only searches what the list is showing, so choose "All" to search every podcast.
 
+# Sleep timer
+Open the player and choose a time next to **Sleep**, or "End of episode". The sound fades out over the last 10 seconds, and your position is saved. The timer only counts for the window you set it in.
+
 # Marking episodes as played
 YAPM marks an episode as played when you are 95% through it, so you can skip the credits. You can change that in Settings, where 100 means only at the very end. On the Episodes page you can also do it yourself:
 

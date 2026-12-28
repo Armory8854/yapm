@@ -47,6 +47,17 @@
               {% endfor %}
             </select>
           </label>
+          <label class="speed">Sleep
+            <select id="sleep-select">
+              <option value="">Off</option>
+              <option value="15">15 min</option>
+              <option value="30">30 min</option>
+              <option value="45">45 min</option>
+              <option value="60">60 min</option>
+              <option value="end">End of episode</option>
+            </select>
+            <span class="quiet" id="sleep-left"></span>
+          </label>
           <a class="button primary" id="support-podcast" target="_blank" rel="noopener noreferrer" hidden>Support this podcast</a>
         </div>
         <button class="row up-next" id="next-episode" hidden>

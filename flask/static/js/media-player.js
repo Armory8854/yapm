@@ -12,6 +12,7 @@ const LIST_STEP = 100;      // episodes to add to the list at a time
 const DOWNLOAD_CHECK = 3000;  // milliseconds between checks while something downloads
 const UNDO_TIME = 10000;       // milliseconds that marking episodes can be undone
 const PREPARE_SECONDS = 60;    // how long before the end to get the next episode's details
+const SLEEP_FADE = 10000;      // milliseconds that the sound fades out before the sleep timer stops it
 const PLAY_ICON = 'M8 5v14l11-7z';
 const PAUSE_ICON = 'M6 5h4v14H6zM14 5h4v14h-4z';
 
@@ -527,7 +528,7 @@ async function loadEpisode(episode, autoplay) {
     const start = position < audio.duration - 2 ? position : 0;
     lastSaved = position;
     // It may already be playing from there
-    if (!prepared || start !== position) audio.currentTime = start;
+    if (!prepared || !autoplay || start !== position) audio.currentTime = start;
     ready = true;
     showChapters();
     showProgress();
@@ -634,7 +635,9 @@ function episodeEnded() {
   playWhenReady = false;
   const next = episodeAfter(1);
   finishEpisode();
-  if (next) loadEpisode(next, true);
+  // The next one is ready for when play is pressed again
+  if (next) loadEpisode(next, !sleepAtEnd);
+  if (sleepAtEnd) setSleep('');
 }
 
 // The user picked an episode. After it, the player goes on with the same podcast, or with all of them
@@ -1024,6 +1027,41 @@ function restoreSpeed() {
   });
 }
 
+// Sleep timer //
+
+let sleepAt = 0;            // when to stop, 0 if there is no time set
+let sleepAtEnd = false;     // stop when the episode ends
+
+function setSleep(choice) {
+  sleepAtEnd = choice === 'end';
+  sleepAt = Number(choice) ? Date.now() + Number(choice) * 60000 : 0;
+  byId('sleep-select').value = choice;
+  checkSleep();
+}
+
+function checkSleep() {
+  const left = sleepAt - Date.now();
+  if (sleepAt && left <= 0) {
+    // The sound stays off until play is pressed, so it can't jump back up at the last moment
+    pause();
+    setSleep('');
+    return;
+  }
+  if (!audio.paused) audio.volume = sleepAt ? Math.min(left / SLEEP_FADE, 1) : 1;
+  const seconds = Math.ceil(left / 1000);
+  byId('sleep-left').textContent = sleepAt ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
+}
+
+function connectSleep() {
+  // Some browsers remember the choice when the page is refreshed, but the timer is gone
+  setSleep('');
+  byId('sleep-select').addEventListener('change', (event) => setSleep(event.target.value));
+  audio.addEventListener('play', checkSleep);
+  // Locked phones slow down timers, but this keeps coming while there is sound
+  audio.addEventListener('timeupdate', checkSleep);
+  setInterval(checkSleep, 1000);
+}
+
 // Controls //
 
 function connectAudio() {
@@ -1122,6 +1160,7 @@ function connectMediaSession() {
 pendingSave = sendAllUnsaved();
 restoreSpeed();
 connectAudio();
+connectSleep();
 connectButtons();
 connectMenu();
 connectMediaSession();
