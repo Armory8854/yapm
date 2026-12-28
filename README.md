@@ -74,6 +74,9 @@ YAPM checks for new episodes every hour. With an [ntfy](https://ntfy.sh) server 
 # Listening on more than one device
 You can leave YAPM open on several devices. Pressing play goes on from where you last listened, on any of them. If the same episode is still playing somewhere else, it pauses there within about 10 seconds.
 
+# Finding episodes
+The search box on the Episodes page looks for words in the names of episodes and podcasts. It only searches what the list is showing, so choose "All" to search every podcast.
+
 # Marking episodes as played
 YAPM marks an episode as played when you are 95% through it, so you can skip the credits. You can change that in Settings, where 100 means only at the very end. On the Episodes page you can also do it yourself:
 

@@ -425,7 +425,7 @@ function markAll() {
   const listed = listedEpisodes();
   const played = !allPlayed(listed);
   const changing = listed.filter((episode) => Boolean(episode.played) !== played);
-  const question = `Mark ${countEpisodes(changing.length)}${onlyDownloaded ? ' that you downloaded' : ''} from ${shownPodcast() || 'all your podcasts'} as ${played ? 'played' : 'unplayed'}?`;
+  const question = `Mark ${countEpisodes(changing.length)}${onlyDownloaded ? ' that you downloaded' : ''}${searchWords().length ? ' found by your search' : ''} from ${shownPodcast() || 'all your podcasts'} as ${played ? 'played' : 'unplayed'}?`;
   if (confirm(question)) markPlayed(changing, played);
 }
 
@@ -843,10 +843,27 @@ function createRow(episode) {
   return row;
 }
 
-// The episodes that belong in the list on the Episodes page, newest first
+// Accents, capitals and apostrophes don't matter for searching
+const searchable = (text) => text.normalize('NFD').replace(/[\u0300-\u036f'‘’]/g, '').toLowerCase();
+const searchWords = () => searchable(byId('episode-search').value).split(/\s+/).filter(Boolean);
+
+// The episodes that belong in the list on the Episodes page, newest first.
+// A search has to find every word in the name of the episode or podcast
 function listedEpisodes() {
   const podcast = shownPodcast();
-  return episodes.filter((episode) => !isHidden(episode, podcast) && (episode.downloaded || !onlyDownloaded));
+  const words = searchWords();
+  return episodes.filter((episode) => {
+    if (isHidden(episode, podcast) || (onlyDownloaded && !episode.downloaded)) return false;
+    if (!words.length) return true;
+    const text = searchable(`${episode.name} ${episode.artist}`);
+    return words.every((word) => text.includes(word));
+  });
+}
+
+function noEpisodesText() {
+  const filters = [hidePlayed && '"Hide played"', onlyDownloaded && '"Only downloaded"'].filter(Boolean);
+  if (!searchWords().length) return 'No episodes to show.';
+  return `No episodes found.${filters.length ? ` ${filters.join(' and ')} may be hiding some.` : ''}`;
 }
 
 // Only on the Episodes page
@@ -868,6 +885,7 @@ function showEpisodeList() {
       list.replaceChildren(...shown.map(createRow));
     }
     byId('no-episodes').hidden = shown.length > 0;
+    byId('no-episodes').textContent = noEpisodesText();
     byId('mark-all').textContent = allPlayed(matching) ? 'Mark all unplayed' : 'Mark all played';
     byId('mark-all').disabled = !matching.length;
     byId('select-episodes').disabled = !shown.length;
@@ -928,6 +946,15 @@ function setUpEpisodeList() {
     onlyDownloaded = downloadedCheckbox.checked;
     localStorage.setItem(ONLY_DOWNLOADED_KEY, onlyDownloaded ? '1' : '0');
     showEpisodeList();
+  });
+  const search = byId('episode-search');
+  search.addEventListener('input', () => {
+    delete byId('song-list').dataset.limit;
+    showEpisodeList();
+  });
+  // Puts away a phone's keyboard
+  search.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') search.blur();
   });
   byId('list-order').addEventListener('click', () => {
     const podcast = shownPodcast();
