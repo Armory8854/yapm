@@ -77,6 +77,9 @@ You can leave YAPM open on several devices. Pressing play goes on from where you
 # Finding episodes
 The search box on the Episodes page looks for words in the names of episodes and podcasts. It only searches what the list is showing, so choose "All" to search every podcast.
 
+# Lining up episodes
+The ⋮ button next to an episode has **Play next** and **Add to queue**. To add several, use **Select** on the Episodes page. The queue is in the big player, where you can reorder it, and it is the same on all your devices. Episodes you line up play even if they have to be streamed. Once the queue is empty, playback goes on where it was before.
+
 # Sleep timer
 Open the player and choose a time next to **Sleep**, or "End of episode". The sound fades out over the last 10 seconds, and your position is saved. The timer only counts for the window you set it in.
 

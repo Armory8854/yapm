@@ -36,6 +36,8 @@ let downloading = new Set();  // ids of episodes that are on their way
 let pageTitle = document.title;
 let seeking = false;        // the progress bar is being dragged
 let lockScreenTime = 0;     // the position that the lock screen was last told
+let playQueue = [];          // ids of the episodes that were lined up to play next, on any device
+let beforeQueue = null;      // where to go on after them: the id of the episode before, and the ones done since
 let playedPercent = 100;    // how far into an episode it counts as played, from the settings
 let pastMark = false;       // the episode got that far, so it is not marked again until it goes back
 let chapters = [];
@@ -241,11 +243,18 @@ async function fetchDetails(id) {
 // Phones can put the browser to sleep in the silence between two episodes, and then keep
 // pausing the next one. So everything the next one needs is here before this one ends
 let upcoming = null;
+let queueChecked = false;
 
 function prepareNext() {
   if (!ready || !(audio.duration - audio.currentTime < PREPARE_SECONDS)) {
     upcoming = null;
+    queueChecked = false;
     return;
+  }
+  // Another device may have changed what comes next
+  if (!queueChecked) {
+    queueChecked = true;
+    refreshQueue();
   }
   const next = episodeAfter(1);
   if (!next || upcoming?.id === next.id) return;
@@ -257,10 +266,112 @@ function prepareNext() {
     .catch(console.error);
 }
 
+// Queue //
+
+let pendingQueue = Promise.resolve();
+let queueChanges = 0;
+
+function setQueue(ids) {
+  playQueue = ids;
+  markEpisodes();
+}
+
+// The queue as the server has it, unless it was changed here in the meantime
+async function refreshQueue() {
+  await pendingQueue;
+  const changes = queueChanges;
+  try {
+    const ids = await (await apiFetch('/queue')).json();
+    if (changes === queueChanges) setQueue(ids);
+    dropPlaying();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Sends only the change, because another device may have changed the queue too. One after the other
+function changeQueue(action, ids, step = 0) {
+  const change = ++queueChanges;
+  pendingQueue = pendingQueue.then(async () => {
+    const response = await post('/queue', { action, episode_ids: ids, step });
+    const found = await response.json();
+    if (change === queueChanges) setQueue(found);
+    return true;
+  }).catch((error) => {
+    console.error(error);
+    return false;
+  });
+  return pendingQueue;
+}
+
+// An episode leaves the queue once it plays
+function dropPlaying() {
+  if (!current || audio.paused || !playQueue.includes(current.id)) return;
+  const { id } = current;
+  setQueue(playQueue.filter((other) => other !== id));
+  changeQueue('remove', [id]);
+}
+
+// What is playing can also still be in it, if another window plays it too
+const queuedEpisodes = () => playQueue.filter((id) => id !== current?.id).map((id) => episodes.find((episode) => episode.id === id)).filter(Boolean);
+
+async function addToQueue(action, added) {
+  const ids = added.map((episode) => episode.id).filter((id) => id !== current?.id && !playQueue.includes(id));
+  if (!ids.length) return;
+  if (!await changeQueue(action, ids)) {
+    showNotice('Could not change the queue. Check your connection and try again.');
+    return;
+  }
+  showUndo(`${countEpisodes(ids.length)} ${action === 'next' ? 'will play next' : 'added to the queue'}`, () => changeQueue('remove', ids));
+}
+
+// Plays an episode from the queue, and remembers where to go on after it
+function loadQueued(episode, autoplay) {
+  const done = beforeQueue ? [...beforeQueue.done, current.id] : [];
+  loadEpisode(episode, autoplay, current && { id: beforeQueue?.id ?? current.id, done });
+}
+
+function showQueue() {
+  const queued = queuedEpisodes();
+  const list = byId('queue-list');
+  byId('queue').hidden = !queued.length;
+  const key = JSON.stringify(queued.map((episode) => [episode.id, episode.length, episode.cover_art_url]));
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  // Rebuilding would lose the keyboard's place
+  const focused = document.activeElement?.closest('#queue-list button')?.dataset.button;
+  list.replaceChildren(...queued.map((episode, index) => createQueueRow(episode, index, queued.length)));
+  if (focused) [...list.querySelectorAll('button')].find((button) => button.dataset.button === focused && !button.disabled)?.focus({ preventScroll: true });
+}
+
+function createQueueRow(episode, index, count) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const main = createRowMain(episode);
+  main.addEventListener('click', () => loadQueued(episode, true));
+  row.append(main);
+  for (const [name, label, disabled, action] of [
+    ['up', 'Move up', index === 0, () => changeQueue('move', [episode.id], -1)],
+    ['down', 'Move down', index === count - 1, () => changeQueue('move', [episode.id], 1)],
+    ['remove', 'Remove from queue', false, () => changeQueue('remove', [episode.id])]
+  ]) {
+    const button = document.createElement('button');
+    button.className = `round queue-${name}`;
+    button.title = label;
+    button.dataset.button = `${name} ${episode.id}`;
+    button.setAttribute('aria-label', `${label}: ${episode.name}`);
+    button.disabled = disabled;
+    button.addEventListener('click', action);
+    row.append(button);
+  }
+  return row;
+}
+
 let latestRefresh = 0;
 
 async function refreshEpisodes() {
   const refresh = ++latestRefresh;
+  refreshQueue();
   try {
     // Anything that was just changed has to be saved before asking for it
     await pendingOrder;
@@ -331,9 +442,13 @@ function markPlayed(marked, played) {
   const ids = marked.filter((episode) => Boolean(episode.played) !== played).map((episode) => episode.id);
   if (!ids.length) return;
   sendPlayed(ids, played);
-  undo = () => sendPlayed(ids, !played);
+  showUndo(`${countEpisodes(ids.length)} marked as ${played ? 'played' : 'unplayed'}`, () => sendPlayed(ids, !played));
+}
+
+function showUndo(text, action) {
+  undo = action;
   byId('played-toast').hidden = false;
-  byId('played-text').textContent = `${countEpisodes(ids.length)} marked as ${played ? 'played' : 'unplayed'}`;
+  byId('played-text').textContent = text;
   clearTimeout(undoTimer);
   undoTimer = setTimeout(hideUndo, UNDO_TIME);
 }
@@ -350,6 +465,9 @@ function openMenu(id) {
   menuEpisode = episodes.find((episode) => episode.id === id);
   if (!menuEpisode) return;
   byId('menu-title').textContent = menuEpisode.name;
+  const queued = playQueue.includes(id);
+  byId('menu-next').hidden = byId('menu-queue').hidden = queued || id === current?.id;
+  byId('menu-unqueue').hidden = !queued || id === current?.id;
   byId('menu-played').textContent = menuEpisode.played ? 'Mark as unplayed' : 'Mark as played';
   for (const [button, played] of [['menu-older-played', true], ['menu-older-unplayed', false]]) {
     // Only the ones that would change
@@ -364,6 +482,16 @@ function connectMenu() {
   const menu = byId('episode-menu');
   // Read again when clicked, because the list can change while the menu is open
   const find = () => episodes.find((episode) => episode.id === menuEpisode.id);
+  for (const [button, action] of [
+    ['menu-next', () => addToQueue('next', [menuEpisode])],
+    ['menu-queue', () => addToQueue('add', [menuEpisode])],
+    ['menu-unqueue', () => changeQueue('remove', [menuEpisode.id])]
+  ]) {
+    byId(button).addEventListener('click', () => {
+      menu.close();
+      action();
+    });
+  }
   byId('menu-played').addEventListener('click', () => {
     menu.close();
     if (find()) markPlayed([find()], !menuEpisode.played);
@@ -410,13 +538,21 @@ function showSelection() {
     else main.removeAttribute('aria-pressed');
   }
   byId('select-count').textContent = `${selected?.size || 0} selected`;
-  byId('select-played').disabled = byId('select-unplayed').disabled = !selected?.size;
+  byId('select-played').disabled = byId('select-unplayed').disabled = byId('select-queue').disabled = !selected?.size;
 }
 
 function markSelected(played) {
   const marked = episodes.filter((episode) => selected.has(episode.id));
   setSelecting(false);
   markPlayed(marked, played);
+}
+
+// In the order of the list
+function queueSelected() {
+  const added = listedEpisodes().filter((episode) => selected.has(episode.id));
+  if (oldestFirst.includes(shownPodcast())) added.reverse();
+  setSelecting(false);
+  addToQueue('add', added);
 }
 
 const allPlayed = (list) => list.length > 0 && list.every((episode) => episode.played);
@@ -487,7 +623,7 @@ function metadataLoaded() {
   });
 }
 
-async function loadEpisode(episode, autoplay) {
+async function loadEpisode(episode, autoplay, before = null) {
   savePosition();
   const prepared = upcoming?.id === episode.id ? upcoming.details : null;
   upcoming = null;
@@ -499,10 +635,11 @@ async function loadEpisode(episode, autoplay) {
   pressedAt = 0;
   playWhenReady = autoplay;
   current = episode;
+  beforeQueue = before;
   chapters = [];
   lastSaved = null;
   showEpisode(episode);
-  localStorage.setItem(LAST_EPISODE_KEY, JSON.stringify({ id: episode.id, queue }));
+  localStorage.setItem(LAST_EPISODE_KEY, JSON.stringify({ id: episode.id, queue, before }));
 
   // Load before waiting for anything, while the browser still counts this as a click
   const loaded = metadataLoaded();
@@ -546,7 +683,7 @@ function play() {
   playWhenReady = true;
   // A stream can break off when the connection drops. This picks it up from the saved position
   if (audio.error && current) {
-    loadEpisode(current, true);
+    loadEpisode(current, true, beforeQueue);
     return;
   }
   // Browsers refuse to play until the user has clicked something
@@ -586,28 +723,34 @@ async function skip(seconds) {
 
 const isHidden = (episode, podcast) => Boolean((podcast && episode.artist !== podcast) || (hidePlayed && episode.played));
 
-// The closest episode in that direction that belongs in the queue, or undefined.
+// The closest episode in that direction that belongs with the podcast that is playing, or undefined.
 // Downloaded episodes are never followed by a stream, because that could use up mobile data
-function findEpisode(start, direction) {
+function findEpisode(start, direction, from = current) {
+  const done = beforeQueue ? [...beforeQueue.done, current.id] : [];
   for (let i = start; i >= 0 && i < episodes.length; i += direction) {
-    if (current && !current.downloaded || episodes[i].downloaded) {
-      if (!isHidden(episodes[i], queue)) return episodes[i];
+    if (from && !from.downloaded || episodes[i].downloaded) {
+      if (!isHidden(episodes[i], queue) && !done.includes(episodes[i].id)) return episodes[i];
     }
   }
   return undefined;
 }
 
-const currentIndex = () => episodes.findIndex((episode) => episode.id === current.id);
-
-// 1 for the next episode and -1 for the previous one, in the order of the list that is playing
+// 1 for the next episode and -1 for the previous one. What the user lined up goes first,
+// even streams. After that it goes on from the episode before those, in the order of its list
 function episodeAfter(direction) {
+  const before = beforeQueue && episodes.find((episode) => episode.id === beforeQueue.id);
+  if (direction === 1 && queuedEpisodes().length) return queuedEpisodes()[0];
+  if (direction === -1 && before) return before;
+  const from = before || current;
   const step = oldestFirst.includes(queue) ? -direction : direction;
-  return findEpisode(currentIndex() + step, step);
+  return findEpisode(episodes.findIndex((episode) => episode.id === from.id) + step, step, from);
 }
 
-function playNext() {
-  const next = episodeAfter(1);
-  if (next) loadEpisode(next, true);
+function playNext(autoplay = true) {
+  const [queued] = queuedEpisodes();
+  const next = queued || episodeAfter(1);
+  if (queued) loadQueued(queued, autoplay);
+  else if (next) loadEpisode(next, autoplay);
 }
 
 function playPrevious() {
@@ -633,10 +776,9 @@ function checkPlayed() {
 function episodeEnded() {
   savePosition();
   playWhenReady = false;
-  const next = episodeAfter(1);
   finishEpisode();
   // The next one is ready for when play is pressed again
-  if (next) loadEpisode(next, !sleepAtEnd);
+  playNext(!sleepAtEnd);
   if (sleepAtEnd) setSleep('');
 }
 
@@ -666,7 +808,7 @@ function loadFirstEpisode() {
   if (!find(linked) && find(last.id)) queue = last.queue || '';
   const episode = find(linked) || find(last.id) || findEpisode(0, 1) || episodes.find((other) => other.downloaded);
   if (!episode) return;
-  loadEpisode(episode, Boolean(find(linked)));
+  loadEpisode(episode, Boolean(find(linked)), episode.id === last.id && !find(linked) ? last.before : null);
   showView();
 }
 
@@ -795,10 +937,8 @@ function showEpisode(episode) {
 // The podcast that is picked on the Episodes page. It is in the address, so reloading keeps it
 const shownPodcast = () => new URLSearchParams(window.location.search).get('podcast') || '';
 
-function createRow(episode) {
-  const row = document.createElement('div');
-  row.className = 'row';
-  row.dataset.episode = episode.id;
+// The picture and text of an episode
+function createRowMain(episode) {
   const main = document.createElement('button');
   main.className = 'row-main';
   const image = document.createElement('img');
@@ -816,6 +956,14 @@ function createRow(episode) {
     text.append(line);
   }
   main.append(image, text, tag);
+  return main;
+}
+
+function createRow(episode) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.dataset.episode = episode.id;
+  const main = createRowMain(episode);
   main.addEventListener('click', () => {
     if (selected) toggleSelected(episode.id);
     else pickEpisode(episode.id, shownPodcast());
@@ -906,8 +1054,10 @@ function showEpisodeList() {
 
 function showUpNext() {
   if (!current) return;
+  showQueue();
   const next = episodeAfter(1);
-  byId('next-episode').hidden = !next;
+  // The queue shows it already
+  byId('next-episode').hidden = !next || queuedEpisodes().length > 0;
   byId('previous-episode').disabled = !episodeAfter(-1);
   if (!next) return;
   byId('next-title').textContent = next.name;
@@ -929,7 +1079,7 @@ function markEpisodes() {
       download.textContent = download.disabled ? 'Downloading' : 'Download';
     }
     if (!byEpisodeId.has(id)) return;
-    row.querySelector('.row-tag').textContent = isCurrent && !audio.paused ? 'Playing' : byEpisodeId.get(id).played ? 'Played' : '';
+    row.querySelector('.row-tag').textContent = isCurrent && !audio.paused ? 'Playing' : playQueue.includes(id) ? 'Queued' : byEpisodeId.get(id).played ? 'Played' : '';
   });
 }
 
@@ -970,6 +1120,7 @@ function setUpEpisodeList() {
   });
   byId('select-episodes').addEventListener('click', () => setSelecting(true));
   byId('select-cancel').addEventListener('click', () => setSelecting(false));
+  byId('select-queue').addEventListener('click', queueSelected);
   byId('select-played').addEventListener('click', () => markSelected(true));
   byId('select-unplayed').addEventListener('click', () => markSelected(false));
   byId('mark-all').addEventListener('click', markAll);
@@ -1084,6 +1235,7 @@ function connectAudio() {
   for (const name of ['play', 'pause', 'ended', 'emptied']) {
     audio.addEventListener(name, showPlaying);
   }
+  audio.addEventListener('playing', dropPlaying);
   audio.addEventListener('ended', episodeEnded);
   // Errors while loading are handled there
   audio.addEventListener('error', () => {
@@ -1094,17 +1246,23 @@ function connectAudio() {
   window.addEventListener('pagehide', () => savePosition());
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) savePosition();
-    else sendAllUnsaved().then(catchUp);
+    else {
+      sendAllUnsaved().then(catchUp);
+      refreshQueue();
+    }
   });
   window.addEventListener('focus', catchUp);
   setInterval(catchUp, CATCH_UP_INTERVAL);
+  setInterval(() => {
+    if (!document.hidden) refreshQueue();
+  }, CATCH_UP_INTERVAL);
   window.addEventListener('online', sendAllUnsaved);
 }
 
 function connectButtons() {
   const actions = {
     'previous-episode': playPrevious,
-    'next-episode': playNext,
+    'next-episode': () => playNext(),
     'skip-backward': () => skip(-SKIP_SECONDS),
     'skip-forward': () => skip(SKIP_SECONDS),
     'toggle-play': togglePlay,
@@ -1143,7 +1301,7 @@ function connectMediaSession() {
     pause: pause,
     seekbackward: () => skip(-SKIP_SECONDS),
     seekforward: () => skip(SKIP_SECONDS),
-    nexttrack: playNext,
+    nexttrack: () => playNext(),
     previoustrack: playPrevious,
     seekto: (details) => seekTo(details.seekTime)
   };

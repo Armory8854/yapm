@@ -68,6 +68,10 @@
             <span class="row-meta" id="next-meta"></span>
           </span>
         </button>
+        <section id="queue" hidden>
+          <h2>Queue</h2>
+          <div id="queue-list"></div>
+        </section>
         <h2>Chapters</h2>
         <div id="chapter-list"></div>
         <p class="quiet" id="no-chapters">This episode has no chapters.</p>
@@ -100,6 +104,9 @@
   <dialog id="episode-menu" aria-labelledby="menu-title">
     <div class="menu">
       <p class="row-title" id="menu-title"></p>
+      <button class="button" id="menu-next">Play next</button>
+      <button class="button" id="menu-queue">Add to queue</button>
+      <button class="button" id="menu-unqueue">Remove from queue</button>
       <button class="button" id="menu-played"></button>
       <button class="button" id="menu-older-played"></button>
       <button class="button" id="menu-older-unplayed"></button>

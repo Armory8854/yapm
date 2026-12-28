@@ -94,6 +94,8 @@ def addNewColumns(db_file):
         ("settings", "oldest_first", "INTEGER DEFAULT 0"),
         # How far into an episode it counts as played, 100 is only at the end
         ("settings", "played_percent", "INTEGER DEFAULT 95"),
+        # Ids of the episodes that play next, as a JSON list
+        ("settings", "play_queue", "TEXT DEFAULT '[]'"),
     ]
     con = sqlite3.connect(db_file)
     for table, column, column_type in new_columns:
@@ -137,7 +139,8 @@ def initDB(db_file):
             download_dir STR,
             ntfy_url STR,
             oldest_first INTEGER DEFAULT 0,
-            played_percent INTEGER DEFAULT 95
+            played_percent INTEGER DEFAULT 95,
+            play_queue TEXT DEFAULT '[]'
         );"""
         init_lightning_command = """ CREATE TABLE IF NOT EXISTS lightning(
             podcast_title TEXT,
@@ -328,6 +331,38 @@ def setOldestFirst(db_file, podcast_title, oldest_first):
         executeDB(db_file, "UPDATE podcasts SET oldest_first=? WHERE podcast_title=?", (oldest_first, podcast_title))
     else:
         executeDB(db_file, "UPDATE settings SET oldest_first=?", (oldest_first,))
+
+# Play queue #
+## Changes the queue and returns it, or only returns it without an action. Takes one change at a time
+## instead of a whole list, so that a window with an old list can't undo what another one did
+def playQueue(db_file, action=None, episode_ids=(), step=0):
+    con = sqlite3.connect(db_file, isolation_level=None)
+    try:
+        # Nothing can change it between reading and saving
+        con.execute("BEGIN IMMEDIATE" if action else "BEGIN")
+        queue = json.loads(con.execute("SELECT play_queue FROM settings").fetchone()[0])
+        # Each one only once
+        episode_ids = list(dict.fromkeys(episode_ids))
+        if action in ("add", "next", "remove"):
+            queue = [episode_id for episode_id in queue if episode_id not in episode_ids]
+        if action == "add":
+            queue = queue + episode_ids
+        elif action == "next":
+            queue = episode_ids + queue
+        elif action == "move":
+            for episode_id in episode_ids:
+                if episode_id in queue:
+                    place = queue.index(episode_id)
+                    queue.pop(place)
+                    queue.insert(max(place + step, 0), episode_id)
+        # Leaves out episodes of podcasts that were removed
+        queue = [episode_id for episode_id in queue if con.execute("SELECT 1 FROM episodes WHERE episode_id=?", (episode_id,)).fetchone()]
+        if action:
+            con.execute("UPDATE settings SET play_queue=?", (json.dumps(queue),))
+        con.execute("COMMIT")
+        return queue
+    finally:
+        con.close()
 
 ## Updates a podcast as downloaded
 def podcastDownloaded(db_file, episode_id, file_path):
@@ -520,3 +555,5 @@ def removePodcastSource(db_file, remove_podcast_source):
     for i in commands:
         # what is going on here with the comma?
         executeDB(db_file, i, (remove_podcast_source,))
+    # New episodes can get the same ids, so the old ones can't stay in the queue
+    playQueue(db_file, "remove")

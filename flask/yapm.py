@@ -10,7 +10,7 @@ from bin.auth import initAuth
 from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, updateFeedNow
 from bin.new_podcast_source import newPodcastSource
 from bin.episode_extras import fetchChaptersOnce
-from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst
+from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue
 from bin.util import isWebLink
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import searchForPodcasts
@@ -144,6 +144,16 @@ def create_app():
         if request.method == "POST":
             setOldestFirst(db_file, request.json.get('podcast'), 1 if request.json.get('oldest_first') else 0)
         return jsonify(gatherOldestFirst(db_file))
+
+    # Ids of the episodes that play next. The action is add, next (to the front), remove or move (by step places)
+    @app.route("/queue", methods=["GET", "POST"])
+    def queue(name=None):
+        if request.method == "GET":
+            return jsonify(playQueue(db_file))
+        action, episode_ids, step = [request.json.get(key) for key in ('action', 'episode_ids', 'step')]
+        if action not in ("add", "next", "remove", "move") or not isinstance(episode_ids, list) or not all(isinstance(value, int) for value in [*episode_ids, step or 0]):
+            return jsonify(error="Not a change to the queue"), 400
+        return jsonify(playQueue(db_file, action, episode_ids, step or 0))
 
     # How far into an episode the player marks it as played
     @app.route("/played-percent")
