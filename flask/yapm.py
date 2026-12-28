@@ -312,7 +312,7 @@ def create_app():
     # Find episodes that are on disk but not in the database
     threading.Thread(target=restoreFromDisk, args=(db_file,), daemon=True).start()
 
-    # Start the scheduler here
-    threading.Thread(target=runScheduled).start()
+    # Start the scheduler here. Without daemon, YAPM could not stop while this runs
+    threading.Thread(target=runScheduled, daemon=True).start()
 
     return app

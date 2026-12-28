@@ -58,7 +58,8 @@ Once in your virtual environment, start the app like so:
 $ cd flask
 $ gunicorn --bind "0.0.0.0:8000" \
   --workers 1 \
-  --worker-class gevent \
+  --worker-class gthread \
+  --threads 32 \
   --log-level info wsgi:app
 ```
 
