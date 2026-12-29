@@ -41,11 +41,22 @@
           <button class="button icon" id="previous-episode" aria-label="Previous episode" title="Previous episode"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
           <label class="speed">Speed
             <select id="speed-select">
-              <option value="1">1x</option>
-              <option value="1.1">1.1x</option>
-              <option value="1.25">1.25x</option>
-              <option value="1.5">1.5x</option>
+              {# Smaller steps up to 2x, where they are easier to hear #}
+              {% for speed in ["0.75", "1", "1.1", "1.2", "1.25", "1.3", "1.4", "1.5", "1.6", "1.7", "1.75", "1.8", "1.9", "2", "2.25", "2.5", "2.75", "3"] %}
+              <option value="{{ speed }}"{% if speed == "1" %} selected{% endif %}>{{ speed }}x</option>
+              {% endfor %}
             </select>
+          </label>
+          <label class="speed">Sleep
+            <select id="sleep-select">
+              <option value="">Off</option>
+              <option value="15">15 min</option>
+              <option value="30">30 min</option>
+              <option value="45">45 min</option>
+              <option value="60">60 min</option>
+              <option value="end">End of episode</option>
+            </select>
+            <span class="quiet" id="sleep-left"></span>
           </label>
           <a class="button primary" id="support-podcast" target="_blank" rel="noopener noreferrer" hidden>Support this podcast</a>
         </div>
@@ -57,6 +68,10 @@
             <span class="row-meta" id="next-meta"></span>
           </span>
         </button>
+        <section id="queue" hidden>
+          <h2>Queue</h2>
+          <div id="queue-list"></div>
+        </section>
         <h2>Chapters</h2>
         <div id="chapter-list"></div>
         <p class="quiet" id="no-chapters">This episode has no chapters.</p>
@@ -89,9 +104,13 @@
   <dialog id="episode-menu" aria-labelledby="menu-title">
     <div class="menu">
       <p class="row-title" id="menu-title"></p>
+      <button class="button" id="menu-next">Play next</button>
+      <button class="button" id="menu-queue">Add to queue</button>
+      <button class="button" id="menu-unqueue">Remove from queue</button>
       <button class="button" id="menu-played"></button>
       <button class="button" id="menu-older-played"></button>
       <button class="button" id="menu-older-unplayed"></button>
+      <button class="button" id="menu-delete">Delete download</button>
       <button class="button" id="menu-close">Cancel</button>
     </div>
   </dialog>

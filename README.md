@@ -68,11 +68,25 @@ Every episode in a podcast's feed is listed on the Episodes page. Episodes that 
 
 To only stream, set "Newest episodes to get" to 0 in Settings, or choose "None, only list" for a single podcast.
 
+# Freeing up space
+YAPM keeps every download unless you turn on **Delete played episodes** in Settings. It then deletes the files of episodes you finished more than 7 days ago, or however many days you choose. Listening to one again starts its days over, and episodes in the queue are kept. YAPM checks this every hour.
+
+To delete a single one, use **Delete download** in the ⋮ menu next to it. Deleted episodes stay listed and keep their position. You can stream or download them again for as long as the podcast has them, but YAPM won't download them again by itself.
+
 # Notifications
 YAPM checks for new episodes every hour. With an [ntfy](https://ntfy.sh) server set in Settings, it tells you which ones came out, in one message for each podcast. It also tells you when a download fails or the disk is almost full. Subscribe to the topic `yapm` in the ntfy app, or leave the address empty to turn this off.
 
 # Listening on more than one device
 You can leave YAPM open on several devices. Pressing play goes on from where you last listened, on any of them. If the same episode is still playing somewhere else, it pauses there within about 10 seconds.
+
+# Finding episodes
+The search box on the Episodes page looks for words in the names of episodes and podcasts. It only searches what the list is showing, so choose "All" to search every podcast.
+
+# Lining up episodes
+The ⋮ button next to an episode has **Play next** and **Add to queue**. To add several, use **Select** on the Episodes page. The queue is in the big player, where you can reorder it, and it is the same on all your devices. Episodes you line up play even if they have to be streamed. Once the queue is empty, playback goes on where it was before.
+
+# Sleep timer
+Open the player and choose a time next to **Sleep**, or "End of episode". The sound fades out over the last 10 seconds, and your position is saved. The timer only counts for the window you set it in.
 
 # Marking episodes as played
 YAPM marks an episode as played when you are 95% through it, so you can skip the credits. You can change that in Settings, where 100 means only at the very end. On the Episodes page you can also do it yourself:

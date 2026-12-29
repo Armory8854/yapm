@@ -1,3 +1,4 @@
+import os
 import shutil
 import sqlite3
 import time
@@ -35,6 +36,8 @@ init_episodes_command = """ CREATE TABLE IF NOT EXISTS episodes(
     image_url TEXT,
     progress_time REAL DEFAULT 0,
     progress_device TEXT,
+    played_time REAL,
+    file_deleted INTEGER DEFAULT 0,
     UNIQUE(podcast_title, episode_title, episode_date),
     FOREIGN KEY(podcast_title) REFERENCES podcasts(podcast_title)
 );"""
@@ -85,6 +88,9 @@ def addNewColumns(db_file):
         ("episodes", "progress_time", "REAL DEFAULT 0"),
         # The window where play was pressed last. Others can't change the position
         ("episodes", "progress_device", "TEXT"),
+        # When it was marked as played, and if its download was deleted, so it is not downloaded again
+        ("episodes", "played_time", "REAL"),
+        ("episodes", "file_deleted", "INTEGER DEFAULT 0"),
         # Empty uses the setting for all podcasts, 0 is every episode, -1 is none
         ("podcasts", "download_limit", "INTEGER"),
         # Added by the user, and used instead of the feed's own link in podcast_value_link
@@ -94,11 +100,18 @@ def addNewColumns(db_file):
         ("settings", "oldest_first", "INTEGER DEFAULT 0"),
         # How far into an episode it counts as played, 100 is only at the end
         ("settings", "played_percent", "INTEGER DEFAULT 95"),
+        # Ids of the episodes that play next, as a JSON list
+        ("settings", "play_queue", "TEXT DEFAULT '[]'"),
+        # Deletes the downloads of played episodes after this many days
+        ("settings", "delete_played", "INTEGER DEFAULT 0"),
+        ("settings", "delete_played_days", "INTEGER DEFAULT 7"),
     ]
     con = sqlite3.connect(db_file)
     for table, column, column_type in new_columns:
         if column not in [row[1] for row in con.execute(f"PRAGMA table_info({table});")]:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {column_type}")
+    # It is not known when these were played, so their days start now
+    con.execute("UPDATE episodes SET played_time=? WHERE episode_played=1 AND played_time IS NULL", (time.time(),))
     con.commit()
     con.close()
 
@@ -137,7 +150,10 @@ def initDB(db_file):
             download_dir STR,
             ntfy_url STR,
             oldest_first INTEGER DEFAULT 0,
-            played_percent INTEGER DEFAULT 95
+            played_percent INTEGER DEFAULT 95,
+            play_queue TEXT DEFAULT '[]',
+            delete_played INTEGER DEFAULT 0,
+            delete_played_days INTEGER DEFAULT 7
         );"""
         init_lightning_command = """ CREATE TABLE IF NOT EXISTS lightning(
             podcast_title TEXT,
@@ -232,10 +248,11 @@ def gatherKnownEpisodes(db_file, podcast_title):
 def updateEpisodeLink(db_file, episode_id, episode_link):
     executeDB(db_file, "UPDATE episodes SET episode_link=? WHERE episode_id=?", (episode_link, episode_id))
 
-## Checks for new possible downloads, newest first. Skips missing episodes until it is time to ask again
+## Checks for new possible downloads, newest first. Skips missing episodes until it is time to ask again,
+## and ones whose download was deleted
 def downloadSearch(db_file):
     con = sqlite3.connect(db_file)
-    rows = con.execute("SELECT * FROM episodes WHERE downloaded=0 AND COALESCE(retry_after, 0)<=? ORDER BY episode_date DESC, episode_id", (int(time.time()),)).fetchall()
+    rows = con.execute("SELECT * FROM episodes WHERE downloaded=0 AND COALESCE(file_deleted, 0)=0 AND COALESCE(retry_after, 0)<=? ORDER BY episode_date DESC, episode_id", (int(time.time()),)).fetchall()
     con.close()
     return rows
 
@@ -329,11 +346,43 @@ def setOldestFirst(db_file, podcast_title, oldest_first):
     else:
         executeDB(db_file, "UPDATE settings SET oldest_first=?", (oldest_first,))
 
+# Play queue #
+## Changes the queue and returns it, or only returns it without an action. Takes one change at a time
+## instead of a whole list, so that a window with an old list can't undo what another one did
+def playQueue(db_file, action=None, episode_ids=(), step=0):
+    con = sqlite3.connect(db_file, isolation_level=None)
+    try:
+        # Nothing can change it between reading and saving
+        con.execute("BEGIN IMMEDIATE" if action else "BEGIN")
+        queue = json.loads(con.execute("SELECT play_queue FROM settings").fetchone()[0])
+        # Each one only once
+        episode_ids = list(dict.fromkeys(episode_ids))
+        if action in ("add", "next", "remove"):
+            queue = [episode_id for episode_id in queue if episode_id not in episode_ids]
+        if action == "add":
+            queue = queue + episode_ids
+        elif action == "next":
+            queue = episode_ids + queue
+        elif action == "move":
+            for episode_id in episode_ids:
+                if episode_id in queue:
+                    place = queue.index(episode_id)
+                    queue.pop(place)
+                    queue.insert(max(place + step, 0), episode_id)
+        # Leaves out episodes of podcasts that were removed
+        queue = [episode_id for episode_id in queue if con.execute("SELECT 1 FROM episodes WHERE episode_id=?", (episode_id,)).fetchone()]
+        if action:
+            con.execute("UPDATE settings SET play_queue=?", (json.dumps(queue),))
+        con.execute("COMMIT")
+        return queue
+    finally:
+        con.close()
+
 ## Updates a podcast as downloaded
 def podcastDownloaded(db_file, episode_id, file_path):
     con = sqlite3.connect(db_file)
     cur = con.cursor()
-    command = "UPDATE episodes SET downloaded=1, file_path=? WHERE episode_id=?"
+    command = "UPDATE episodes SET downloaded=1, file_deleted=0, file_path=? WHERE episode_id=?"
     cur.execute(command, (file_path, episode_id))
     # Replaces an entry that was restored from only the file name
     cur.execute("DELETE FROM episodes WHERE file_path=? AND episode_link='' AND episode_id!=?", (file_path, episode_id))
@@ -348,12 +397,49 @@ def insertDownloadedEpisode(db_file, podcast_title, episode_link, episode_title,
     command = """INSERT INTO episodes(podcast_title, episode_link, episode_title, episode_date, episode_image, episode_description, file_path, episode_played, downloaded, current_progress, episode_chapters)
         VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, 0, ?)
         ON CONFLICT(podcast_title, episode_title, episode_date)
-        DO UPDATE SET downloaded=1, file_path=excluded.file_path WHERE downloaded=0"""
+        DO UPDATE SET downloaded=1, file_deleted=0, file_path=excluded.file_path WHERE downloaded=0"""
     cur.execute(command, (podcast_title, episode_link, episode_title, episode_date, episode_image, str(episode_description).replace("\n","-"), file_path, episode_chapters))
     inserted = cur.rowcount == 1
     con.commit()
     con.close()
     return inserted
+
+# Deleting downloads #
+## Deletes the file of an episode, which stays listed. Returns False if it is not downloaded
+def deleteDownload(db_file, episode_id):
+    con = sqlite3.connect(db_file, isolation_level=None)
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT file_path FROM episodes WHERE episode_id=? AND downloaded=1", (episode_id,)).fetchone()
+        if not row:
+            return False
+        con.execute("UPDATE episodes SET downloaded=0, file_deleted=1, file_path='', missing_count=0, retry_after=0 WHERE episode_id=?", (episode_id,))
+        # Episodes with nearly the same name and date can share a file
+        if not con.execute("SELECT 1 FROM episodes WHERE file_path=? AND downloaded=1", row).fetchone():
+            try:
+                os.remove(row[0])
+            except FileNotFoundError:
+                pass
+        con.execute("COMMIT")
+        return True
+    finally:
+        # Closing without a commit rolls back, so it still counts as downloaded if deleting failed
+        con.close()
+
+## Ids and names of the played episodes that are due to be deleted. The days start over when one is listened to again.
+## Leaves out ones in the queue, and ones without a link, because those could never be played again
+def gatherOldPlayed(db_file):
+    settings_dict = gatherSettings(db_file)
+    if not settings_dict['delete_played']:
+        return []
+    oldest = time.time() - settings_dict['delete_played_days'] * 86400
+    con = sqlite3.connect(db_file)
+    rows = con.execute("""SELECT episode_id, podcast_title || ' - ' || episode_title FROM episodes
+        WHERE downloaded=1 AND episode_played=1 AND played_time<? AND COALESCE(progress_time, 0)<?
+        AND (episode_link LIKE 'http://%' OR episode_link LIKE 'https://%')""", (oldest, oldest)).fetchall()
+    con.close()
+    queue = json.loads(settings_dict['play_queue'])
+    return [row for row in rows if row[0] not in queue]
 
 ## File paths of every downloaded episode
 def gatherEpisodePaths(db_file):
@@ -414,8 +500,8 @@ def gatherDownloadedPodcasts(db_file):
 ## Marks episodes as played, or as not played
 def episodesPlayedDB(db_file, episode_ids, played=True):
     con = sqlite3.connect(db_file)
-    command = "UPDATE episodes SET episode_played=? WHERE episode_id=?"
-    con.executemany(command, [(1 if played else 0, episode_id) for episode_id in episode_ids])
+    command = "UPDATE episodes SET episode_played=?, played_time=? WHERE episode_id=?"
+    con.executemany(command, [(1 if played else 0, time.time() if played else None, episode_id) for episode_id in episode_ids])
     con.commit()
     con.close()
 
@@ -507,9 +593,9 @@ def gatherSettings(db_file):
     return settings_dict
 
 ## Udate db, mainly for settings
-def updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url, played_percent):
-    command = "UPDATE settings SET max_downloads=?, download_all=?, download_dir=?, ntfy_url=?, played_percent=?"
-    values = max_downloads, download_all, download_dir, ntfy_url, played_percent
+def updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url, played_percent, delete_played, delete_played_days):
+    command = "UPDATE settings SET max_downloads=?, download_all=?, download_dir=?, ntfy_url=?, played_percent=?, delete_played=?, delete_played_days=?"
+    values = max_downloads, download_all, download_dir, ntfy_url, played_percent, delete_played, delete_played_days
     executeDB(db_file, command, (values))
 
 ## Keep in mind this should remove all EPISODES too!
@@ -520,3 +606,5 @@ def removePodcastSource(db_file, remove_podcast_source):
     for i in commands:
         # what is going on here with the comma?
         executeDB(db_file, i, (remove_podcast_source,))
+    # New episodes can get the same ids, so the old ones can't stay in the queue
+    playQueue(db_file, "remove")

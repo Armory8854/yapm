@@ -19,6 +19,18 @@
           <button class="button" type="button" data-step="1" aria-label="More">+</button>
         </span>
       </div>
+      <label class="setting" for="delete_played">
+        <span><strong>Delete played episodes</strong><small>Only the downloaded files. The episodes stay listed, and you can still stream them.</small></span>
+        <input type="checkbox" id="delete_played" name="delete_played" value="1"{% if settings.delete_played %} checked{% endif %}>
+      </label>
+      <div class="setting" id="delete-days-setting">
+        <label for="delete_played_days"><strong>Days to keep them</strong><small>Counted from when you last listened, or marked them as played. Ones in the queue are kept.</small></label>
+        <span class="stepper">
+          <button class="button" type="button" data-step="-1" aria-label="Fewer">−</button>
+          <input type="number" id="delete_played_days" name="delete_played_days" min="1" max="365" step="1" value="{{ settings.delete_played_days }}" required>
+          <button class="button" type="button" data-step="1" aria-label="More">+</button>
+        </span>
+      </div>
       <label class="field-label" for="download_dir">Download folder</label>
       <input type="text" id="download_dir" name="download_dir" value="{{ settings.download_dir }}" autocapitalize="none" required>
     </section>

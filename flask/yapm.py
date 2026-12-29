@@ -10,7 +10,7 @@ from bin.auth import initAuth
 from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, updateFeedNow
 from bin.new_podcast_source import newPodcastSource
 from bin.episode_extras import fetchChaptersOnce
-from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst
+from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue, deleteDownload
 from bin.util import isWebLink
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import searchForPodcasts
@@ -128,6 +128,7 @@ def create_app():
             "artist": row["podcast_title"],
             "url": "/" + quote(row["file_path"]) if row["downloaded"] else row["episode_link"],
             "downloaded": bool(row["downloaded"]),
+            "has_link": isWebLink(row["episode_link"]),
             "cover_art_url": "/" + quote(row["episode_image"]),
             "date_text": episodeDate(row["episode_date"]),
             "played": row["episode_played"],
@@ -144,6 +145,16 @@ def create_app():
         if request.method == "POST":
             setOldestFirst(db_file, request.json.get('podcast'), 1 if request.json.get('oldest_first') else 0)
         return jsonify(gatherOldestFirst(db_file))
+
+    # Ids of the episodes that play next. The action is add, next (to the front), remove or move (by step places)
+    @app.route("/queue", methods=["GET", "POST"])
+    def queue(name=None):
+        if request.method == "GET":
+            return jsonify(playQueue(db_file))
+        action, episode_ids, step = [request.json.get(key) for key in ('action', 'episode_ids', 'step')]
+        if action not in ("add", "next", "remove", "move") or not isinstance(episode_ids, list) or not all(isinstance(value, int) for value in [*episode_ids, step or 0]):
+            return jsonify(error="Not a change to the queue"), 400
+        return jsonify(playQueue(db_file, action, episode_ids, step or 0))
 
     # How far into an episode the player marks it as played
     @app.route("/played-percent")
@@ -162,6 +173,19 @@ def create_app():
             return jsonify(error="No such episode"), 404
         return jsonify(episode_id=episode_id)
 
+    # Deletes only the file. The episode stays listed and can be streamed
+    @app.route("/delete-download", methods=["POST"])
+    def delete_download(name=None):
+        episode_id = request.json.get('episode_id')
+        episode = getEpisodeDB(db_file, episode_id) if isinstance(episode_id, int) else None
+        if not episode:
+            return jsonify(error="No such episode"), 404
+        # Positions are saved every 10 seconds while an episode plays
+        if episode["progress_device"] != request.json.get('device') and (episode["progress_time"] or 0) > time.time() - 30:
+            return jsonify(error="Playing on another device"), 409
+        deleteDownload(db_file, episode_id)
+        return jsonify(episode_id=episode_id)
+
     # Could get a GET request to change how settings are queried
     # Not as urgent though compared to other sections
     @app.route("/settings-update", methods=[ 'POST' ])
@@ -173,8 +197,10 @@ def create_app():
         download_dir = rfg('download_dir', '').strip().rstrip("/") or "static/podcasts"
         ntfy_url = rfg('ntfy_url', '').strip().rstrip("/")
         played_percent = min(max(rfg('played_percent', 95, type=int), 50), 100)
+        delete_played = 1 if rfg('delete_played') else 0
+        delete_played_days = min(max(rfg('delete_played_days', 7, type=int), 1), 365)
         flash("Settings saved.")
-        updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url, played_percent)
+        updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url, played_percent, delete_played, delete_played_days)
         return redirect(url_for('settings'))
 
     # How many episodes to get of one podcast

@@ -130,9 +130,14 @@ function setUpPage() {
 function setUpSettings() {
   const all = byId('download_all');
   if (!all) return;
-  const showMax = () => { byId('max-downloads-setting').hidden = all.checked; };
-  all.addEventListener('change', showMax);
-  showMax();
+  const deletePlayed = byId('delete_played');
+  // Numbers that would do nothing are hidden
+  const showNumbers = () => {
+    byId('max-downloads-setting').hidden = all.checked;
+    byId('delete-days-setting').hidden = !deletePlayed.checked;
+  };
+  for (const checkbox of [all, deletePlayed]) checkbox.addEventListener('change', showNumbers);
+  showNumbers();
   document.querySelectorAll('[data-step]').forEach((button) => {
     button.addEventListener('click', () => {
       const number = button.parentElement.querySelector('input');

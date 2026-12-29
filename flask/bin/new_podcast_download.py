@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from multiprocessing.pool import ThreadPool
 from .feed import readFeed
 from .parser import dateParser, dictCreation, getEpisodeLink
-from .db import insertEntry, downloadSearch, episodeMissing, gatherDownloadLimits, gatherEpisodeLinks, gatherKnownEpisodes, gatherSettings, getEpisodeDB, insertListedEpisodes, podcastDownloaded, saveFeedSupportLink, updateEpisodeLink
+from .db import insertEntry, deleteDownload, downloadSearch, episodeMissing, gatherDownloadLimits, gatherEpisodeLinks, gatherKnownEpisodes, gatherOldPlayed, gatherSettings, getEpisodeDB, insertListedEpisodes, podcastDownloaded, saveFeedSupportLink, updateEpisodeLink
 from .downloader import EpisodeMissing, episodeDownload
 from .episode_extras import episodeLength, fetchChaptersOnce, fetchImageOnce, saveEpisodeExtras
 from .ntfy import ntfyMessage, ntfyNewEpisodes, ntfyDownloadFailed, ntfyEpisodeMissing
@@ -222,6 +222,15 @@ def downloadEpisode(db_file, episode_id):
         threading.Thread(target=downloadPicked, args=(db_file, episode_id), daemon=True).start()
     return True
 
+## Deletes the downloads of episodes that were played a while ago, if the user turned that on
+def deleteOldPlayed(db_file):
+    for episode_id, name in gatherOldPlayed(db_file):
+        try:
+            if deleteDownload(db_file, episode_id):
+                print(f"Deleted the download of {name}, it was played")
+        except Exception as e:
+            print(f"Could not delete the download of {name}: {e!r}")
+
 ## With wait=True, this runs after the current downloads instead of being skipped
 def downloadNewFunction(db_file, wait=False):
     if not download_lock.acquire(blocking=False):
@@ -234,6 +243,8 @@ def downloadNewFunction(db_file, wait=False):
         finally:
             waiting_lock.release()
     try:
+        # First, so there is more space for the new ones
+        deleteOldPlayed(db_file)
         print("Attempting new downloads...")
         start_time = time.time()
         settings_dict = gatherSettings(db_file)
