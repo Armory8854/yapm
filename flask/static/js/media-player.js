@@ -475,6 +475,8 @@ function openMenu(id) {
     byId(button).hidden = !count;
     byId(button).textContent = `Mark ${countEpisodes(count)} before this as ${played ? 'played' : 'unplayed'}`;
   }
+  // Not for what is in the player, because it may be playing from that file
+  byId('menu-delete').hidden = !menuEpisode.downloaded || id === current?.id;
   byId('episode-menu').showModal();
 }
 
@@ -485,7 +487,8 @@ function connectMenu() {
   for (const [button, action] of [
     ['menu-next', () => addToQueue('next', [menuEpisode])],
     ['menu-queue', () => addToQueue('add', [menuEpisode])],
-    ['menu-unqueue', () => changeQueue('remove', [menuEpisode.id])]
+    ['menu-unqueue', () => changeQueue('remove', [menuEpisode.id])],
+    ['menu-delete', () => deleteDownload(menuEpisode)]
   ]) {
     byId(button).addEventListener('click', () => {
       menu.close();
@@ -614,6 +617,27 @@ async function downloadEpisode(id) {
   checkDownloads();
 }
 
+async function deleteDownload({ id, name, has_link: hasLink }) {
+  const after = hasLink ? 'You can still stream it, or download it again if the podcast still has it.' : 'It has no link, so you can\'t get it back.';
+  if (!confirm(`Delete the download of "${name}"? ${after}`)) return;
+  try {
+    const response = await fetch('/delete-download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ episode_id: id, device: DEVICE })
+    });
+    if (response.status === 409) {
+      showNotice('That episode is playing on another device, so it was not deleted.');
+      return;
+    }
+    if (!response.ok) throw new Error(`/delete-download returned ${response.status}`);
+    refreshEpisodes();
+  } catch (error) {
+    console.error(error);
+    showNotice('Could not delete that download. Check your connection and try again.');
+  }
+}
+
 // Loading and playing //
 
 function metadataLoaded() {
@@ -674,6 +698,15 @@ async function loadEpisode(episode, autoplay, before = null) {
   } catch (error) {
     if (current.id !== episode.id) return;
     console.error(error);
+    // Its download may have been deleted after the list was loaded. Then it can be streamed
+    if (episode.downloaded) {
+      await refreshEpisodes();
+      if (current.id !== episode.id) return;
+      if (!current.downloaded) {
+        loadEpisode(current, playWhenReady, before);
+        return;
+      }
+    }
     playWhenReady = false;
     byId('chapter-name').textContent = episode.downloaded ? 'Could not load this episode' : 'Could not stream this episode';
   }

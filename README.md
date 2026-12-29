@@ -68,6 +68,11 @@ Every episode in a podcast's feed is listed on the Episodes page. Episodes that 
 
 To only stream, set "Newest episodes to get" to 0 in Settings, or choose "None, only list" for a single podcast.
 
+# Freeing up space
+YAPM keeps every download unless you turn on **Delete played episodes** in Settings. It then deletes the files of episodes you finished more than 7 days ago, or however many days you choose. Listening to one again starts its days over, and episodes in the queue are kept. YAPM checks this every hour.
+
+To delete a single one, use **Delete download** in the ⋮ menu next to it. Deleted episodes stay listed and keep their position. You can stream or download them again for as long as the podcast has them, but YAPM won't download them again by itself.
+
 # Notifications
 YAPM checks for new episodes every hour. With an [ntfy](https://ntfy.sh) server set in Settings, it tells you which ones came out, in one message for each podcast. It also tells you when a download fails or the disk is almost full. Subscribe to the topic `yapm` in the ntfy app, or leave the address empty to turn this off.
 
