@@ -7,6 +7,7 @@ import json
 import re
 from collections import Counter
 from pathlib import Path
+from . import paths
 from .downloader import imageDownload
 from .feed import readFeed
 from .podcast_index import getPodDesc, getPodcastID, getPodV4V
@@ -119,13 +120,13 @@ def addNewColumns(db_file):
 def initDB(db_file):
     print("DB INIT STARTED")
     # Establish the data path
-    data_path = Path("./data")
+    data_path = Path(paths.DATA)
     data_path.mkdir(parents=True, exist_ok=True)
     # Establish directory to store podcasts
-    podcast_path = Path("./static/podcasts")
+    podcast_path = Path(paths.PODCASTS)
     podcast_path.mkdir(parents=True, exist_ok=True)
     # Establish directory to store images
-    image_path = Path("./static/image")
+    image_path = Path(paths.IMAGES)
     image_path.mkdir(parents=True, exist_ok=True)
     # Establish the database file path
     db_path = Path(db_file)
@@ -417,7 +418,7 @@ def deleteDownload(db_file, episode_id):
         # Episodes with nearly the same name and date can share a file
         if not con.execute("SELECT 1 FROM episodes WHERE file_path=? AND downloaded=1", row).fetchone():
             try:
-                os.remove(row[0])
+                os.remove(paths.onDisk(row[0]))
             except FileNotFoundError:
                 pass
         con.execute("COMMIT")
@@ -474,7 +475,7 @@ def podcastsMissingMetadata(db_file):
     con = sqlite3.connect(db_file)
     rows = con.execute("SELECT podcast_title, podcast_url, podcast_image, podcast_index_id FROM podcasts;").fetchall()
     con.close()
-    return [(row[0], row[1]) for row in rows if row[3] is None or not Path(row[2]).exists()]
+    return [(row[0], row[1]) for row in rows if row[3] is None or not Path(paths.onDisk(row[2])).exists()]
 
 ## Gather podcast source info from the DB
 def gatherPodcastSources(db_file):
@@ -597,11 +598,14 @@ def gatherSettings(db_file):
     for column in range(len(columns_pre)):
         settings_dict.update({columns_pre[column][1]: rows_pre[0][column]})
     con.close()
+    # The start command goes before the setting, which stays saved for when it is started without
+    if paths.DOWNLOADS:
+        settings_dict["download_dir"] = paths.DOWNLOADS
     return settings_dict
 
-## Udate db, mainly for settings
+## Udate db, mainly for settings. Without a download_dir, that one stays as it is
 def updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url, played_percent, delete_played, delete_played_days):
-    command = "UPDATE settings SET max_downloads=?, download_all=?, download_dir=?, ntfy_url=?, played_percent=?, delete_played=?, delete_played_days=?"
+    command = "UPDATE settings SET max_downloads=?, download_all=?, download_dir=COALESCE(?, download_dir), ntfy_url=?, played_percent=?, delete_played=?, delete_played_days=?"
     values = max_downloads, download_all, download_dir, ntfy_url, played_percent, delete_played, delete_played_days
     executeDB(db_file, command, (values))
 

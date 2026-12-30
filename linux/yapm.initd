@@ -1,0 +1,29 @@
+#!/sbin/openrc-run
+# Set the user in /etc/conf.d/yapm
+name="YAPM"
+description="YAPM podcast manager"
+supervisor=supervise-daemon
+command=/usr/local/bin/yapm
+command_args="$yapm_args"
+command_user="$yapm_user"
+respawn_delay=5
+retry="TERM/20/KILL/5"
+output_logger="logger -t yapm"
+error_logger="logger -t yapm"
+
+depend() {
+    use net dns logger
+    after firewall
+}
+
+start_pre() {
+    if [ -z "$yapm_user" ] || ! id "$yapm_user" >/dev/null 2>&1; then
+        eerror "Set yapm_user in /etc/conf.d/yapm to the user that YAPM should run as"
+        return 1
+    fi
+    checkpath -d -m 0700 /var/lib/yapm || return 1
+    # Also after the user was changed
+    [ "$(stat -c %U /var/lib/yapm)" = "$yapm_user" ] || chown -R "$yapm_user" /var/lib/yapm || return 1
+    # So that ~ is this user's home folder, and not root's
+    export HOME="$(getent passwd "$yapm_user" | cut -d: -f6)"
+}

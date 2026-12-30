@@ -1,0 +1,25 @@
+# The part after the @ is the user it runs as: systemctl enable --now yapm@USER
+[Unit]
+Description=YAPM podcast manager for %i
+Documentation=https://github.com/Armory8854/yapm
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=%i
+ExecStart=/usr/local/bin/yapm
+# Makes /var/lib/yapm, for this user only
+StateDirectory=yapm
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+# Only the main process gets the signal, and stops the others itself
+KillMode=mixed
+TimeoutStopSec=20
+# It only needs to write to its own folders, and never needs more rights
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

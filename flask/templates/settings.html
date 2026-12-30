@@ -32,7 +32,8 @@
         </span>
       </div>
       <label class="field-label" for="download_dir">Download folder</label>
-      <input type="text" id="download_dir" name="download_dir" value="{{ settings.download_dir }}" autocapitalize="none" required>
+      <input type="text" id="download_dir" name="download_dir" value="{{ settings.download_dir }}" autocapitalize="none" {{ "disabled" if fixed_folder else "required" }}>
+      {% if fixed_folder %}<small>Set when YAPM was started, so it can't be changed here.</small>{% endif %}
     </section>
     <section class="panel">
       <h2>Playback</h2>

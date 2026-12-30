@@ -7,6 +7,7 @@ import os
 from urllib.parse import quote
 import nh3
 from flask import Blueprint, abort, current_app, g, jsonify, redirect, request, send_file
+from . import paths
 from .db import countUnplayed, currentTimeDB, episodesPlayedDB, gatherOldestFirst, gatherPlayableEpisodes, gatherPodcastSources, gatherProgress, gatherSettings, gatherSupportLinks, getChaptersDB, getDescriptionDB, getEpisodeDB, playQueue, takeOverDB
 from .episode_extras import fetchChaptersOnce
 from .new_podcast_download import downloadEpisode, downloading, removeDownload
@@ -94,8 +95,8 @@ def createApi(db_file):
     @api.route("/episodes/<int:episode_id>/audio")
     def audio(episode_id):
         episode = findEpisode(episode_id)
-        if episode["downloaded"] and os.path.isfile(episode["file_path"]):
-            return send_file(os.path.abspath(episode["file_path"]), conditional=True)
+        if episode["downloaded"] and os.path.isfile(paths.onDisk(episode["file_path"])):
+            return send_file(os.path.abspath(paths.onDisk(episode["file_path"])), conditional=True)
         if not isWebLink(episode["episode_link"]):
             abort(404, "This episode has no audio")
         return redirect(episode["episode_link"])

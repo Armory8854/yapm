@@ -5,15 +5,20 @@ import hashlib
 import json
 import configparser
 import sqlite3
+from . import paths
 
-# Set static variables that will always be used. Mainly, config file.
-config_file = "bin/api_config.ini"
+## There is no Podcast Index key, or still the one from the example
+class NoKey(Exception):
+    pass
 
 def getConfigKeys(config_file):
-    config = configparser.ConfigParser()
+    # A key can have a % in it
+    config = configparser.ConfigParser(interpolation=None)
     config.read(config_file)
-    api_key = config.get('api', 'api_key')
-    api_secret = config.get('api', 'api_secret')
+    api_key = config.get('api', 'api_key', fallback='')
+    api_secret = config.get('api', 'api_secret', fallback='')
+    if api_key in ('', 'YOUR_KEY') or api_secret in ('', 'YOUR_SECRET'):
+        raise NoKey(f"No Podcast Index key in {config_file}")
     api_config = {
         "api_key": api_key,
         "api_secret": api_secret
@@ -39,7 +44,7 @@ def setIndex(api_config):
     return index
 
 def getRequest(r_url):
-    api_config = getConfigKeys(config_file)
+    api_config = getConfigKeys(paths.API_CONFIG)
     api_headers = setHeaders(api_config)
     setIndex(api_config)
     r = requests.get(url=r_url, headers=api_headers, timeout=15)
@@ -87,7 +92,7 @@ def searchForPodcasts(search_term):
 
 def getPodcastID(podcast_title):
     print(str(f"Searching for {podcast_title} Podcast Index ID..."))
-    api_config = getConfigKeys(config_file)
+    api_config = getConfigKeys(paths.API_CONFIG)
     index = setIndex(api_config)
     results = index.search(query=podcast_title)
     try:

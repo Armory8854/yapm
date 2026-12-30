@@ -3,8 +3,9 @@ import dateutil.parser
 from bs4 import BeautifulSoup
 import json
 import os
+import re
 import requests
-from opml import OpmlDocument
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from .db import gatherPodcastSources, newPodcastSourceDB
 from .feed import readFeed
@@ -112,31 +113,26 @@ def indexMetaGathering(db_file):
     return meta_array
 
 
+## The database can be rebuilt from this file, so it is never left half written
+def writeOPML(opml_file, podcasts):
+    opml = ET.Element("opml", version="2.0")
+    ET.SubElement(ET.SubElement(opml, "head"), "title").text = "YAPM Podcast Subscriptions"
+    body = ET.SubElement(opml, "body")
+    for title, url in podcasts:
+        # A few invisible characters are not allowed in XML at all, and would make the file unreadable
+        title, url = [re.sub("[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]", "", text) for text in (title, url)]
+        ET.SubElement(body, "outline", type="rss", text=title, title=title, xmlUrl=url)
+    ET.indent(opml)
+    ET.ElementTree(opml).write(opml_file + ".tmp", encoding="utf-8", xml_declaration=True)
+    os.replace(opml_file + ".tmp", opml_file)
+
 def initOPML(opml_file):
-    print("INIT OPML STARTED")
-    opml = OpmlDocument(title='YAPM Podcast Subscriptions')
-    data_path = Path("./data")
-    data_path.mkdir(parents=True, exist_ok=True)
     if not Path(opml_file).exists():
-        opml.dump(opml_file, pretty=True)
-    else:
-        print('OPML FILE EXISTS')
+        writeOPML(opml_file, [])
 
 def exportToOPML(db_file, opml_file):
-    opml = OpmlDocument() 
-    data = gatherPodcastSources(db_file)
-    titles = data[0]
-    urls = data[2]
-    for i in range(len(titles)):
-        opml.add_rss(
-            title=titles[i], 
-            text=titles[i],
-            xml_url=urls[i]
-        )
-    # The database can be rebuilt from this file, so never leave it half written
-    temp_file = opml_file + ".tmp"
-    opml.dump(temp_file, pretty=True)
-    os.replace(temp_file, opml_file)
+    titles, _, urls = gatherPodcastSources(db_file)
+    writeOPML(opml_file, zip(titles, urls))
 
 ## Returns a list of (title, url)
 def readOPML(opml_file):

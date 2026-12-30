@@ -5,6 +5,7 @@ import time
 import traceback
 from datetime import date, timedelta
 from multiprocessing.pool import ThreadPool
+from . import paths
 from .feed import readFeed
 from .parser import dateParser, dictCreation, getEpisodeLink
 from .db import insertEntry, deleteDownload, downloadSearch, episodeMissing, gatherDownloadLimits, gatherEpisodeLinks, gatherKnownEpisodes, gatherOldPlayed, gatherSettings, getEpisodeDB, insertListedEpisodes, podcastDownloaded, saveFeedSupportLink, updateEpisodeLink
@@ -145,6 +146,7 @@ def stillWanted(db_file, url, limit):
     return url in limits and downloadLimit(gatherSettings(db_file), limits[url]) == limit
 
 def isDiskFull(download_dir):
+    download_dir = paths.onDisk(download_dir)
     os.makedirs(download_dir, exist_ok=True)
     return shutil.disk_usage(download_dir).free < MIN_FREE_SPACE
 
