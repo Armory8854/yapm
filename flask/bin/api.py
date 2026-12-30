@@ -4,13 +4,14 @@ import hashlib
 import hmac
 import math
 import os
+import threading
 from urllib.parse import quote
 import nh3
 from flask import Blueprint, abort, current_app, g, jsonify, redirect, request, send_file
 from . import paths
-from .db import countUnplayed, currentTimeDB, episodesPlayedDB, gatherOldestFirst, gatherPlayableEpisodes, gatherPodcastSources, gatherProgress, gatherSettings, gatherSupportLinks, getChaptersDB, getDescriptionDB, getEpisodeDB, playQueue, takeOverDB
+from .db import SETTING_LIMITS, changeSettings, countUnplayed, currentTimeDB, episodesPlayedDB, gatherDownloadLimits, gatherOldestFirst, gatherPlayableEpisodes, gatherPodcastSources, gatherProgress, gatherSettings, gatherSupportLinks, getChaptersDB, getDescriptionDB, getEpisodeDB, playQueue, setDownloadLimit, takeOverDB
 from .episode_extras import fetchChaptersOnce
-from .new_podcast_download import downloadEpisode, downloading, removeDownload
+from .new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload
 from .util import isWebLink
 
 ## A phone's player often can't send a key along, so it is in the link instead.
@@ -24,6 +25,15 @@ def isId(value):
 
 def isSeconds(value):
     return type(value) in (int, float) and math.isfinite(value) and 0 <= value < 2 ** 40
+
+## Apps get this instead of the feed's address, which can have a key for paid episodes in it
+def podcastId(url):
+    return hashlib.sha256(url.encode()).hexdigest()[:16]
+
+## What apps may change. The download folder and the ntfy address are only on the web page,
+## so a lost phone can't make the server write or connect somewhere else
+SWITCHES = ("download_all", "delete_played")
+LIMIT_NAMES = {None: "default", 0: "all", NO_DOWNLOADS: "none"}
 
 def readBody():
     body = request.get_json()
@@ -159,6 +169,52 @@ def createApi(db_file):
         if type(step) is not int or abs(step) > 10000:
             abort(400, "step has to be a whole number, up to 10000")
         return jsonify(playQueue(db_file, action, ids, step))
+
+    def showSettings():
+        saved = gatherSettings(db_file)
+        limits = gatherDownloadLimits(db_file)
+        titles, _, urls = gatherPodcastSources(db_file)
+        return jsonify({name: bool(saved[name]) for name in SWITCHES} | {name: saved[name] for name in SETTING_LIMITS} | {"podcasts": [
+            {"id": podcastId(url), "title": title, "download_limit": LIMIT_NAMES.get(limits.get(url), limits.get(url))} for title, url in zip(titles, urls)]})
+
+    @api.route("/settings")
+    def settings():
+        return showSettings()
+
+    # Takes only the ones to change
+    @api.route("/settings", methods=["POST"])
+    def change_settings():
+        changes = readBody()
+        # All checked before anything is saved
+        for name, value in changes.items():
+            if name in SWITCHES:
+                if not isinstance(value, bool):
+                    abort(400, f"{name} has to be true or false")
+            elif name in SETTING_LIMITS:
+                lowest, highest = SETTING_LIMITS[name]
+                if type(value) is not int or not lowest <= value <= highest:
+                    abort(400, f"{name} has to be a whole number from {lowest} to {highest}")
+            else:
+                abort(400, "Apps can't change that setting")
+        changeSettings(db_file, {name: int(value) for name, value in changes.items()})
+        return showSettings()
+
+    # How many episodes to get of one podcast
+    @api.route("/podcasts/<podcast_id>/download-limit", methods=["POST"])
+    def download_limit(podcast_id):
+        limit = readBody().get("limit")
+        highest = SETTING_LIMITS["max_downloads"][1]
+        url = next((url for url in gatherPodcastSources(db_file)[2] if podcastId(url) == podcast_id), None)
+        if url is None:
+            abort(404, "No such podcast")
+        if limit in LIMIT_NAMES.values():
+            limit = next(number for number, name in LIMIT_NAMES.items() if name == limit)
+        elif type(limit) is not int or not 1 <= limit <= highest:
+            abort(400, f"limit has to be default, all, none or a whole number from 1 to {highest}")
+        setDownloadLimit(db_file, url, limit)
+        # Gets the missing ones now, like on the web page
+        threading.Thread(target=downloadNewFunction, args=(db_file, True), daemon=True).start()
+        return showSettings()
 
     # These are downloads to the server, not to the app
     @api.route("/downloads")
