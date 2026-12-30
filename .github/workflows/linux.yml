@@ -1,0 +1,45 @@
+# Builds the Linux program when a version tag like v1.0 is pushed, and puts it in a draft release to check first.
+# It can also be started by hand on GitHub, which only builds
+name: Linux program
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        kind: [glibc, musl]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash linux/build.sh ${{ matrix.kind }}
+        env:
+          VERSION: ${{ github.ref_name }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yapm-${{ matrix.kind }}-${{ matrix.runner }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum *.tar.gz > sha256sums.txt && gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "$TAG" --generate-notes *.tar.gz sha256sums.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
