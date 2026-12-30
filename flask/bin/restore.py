@@ -3,6 +3,7 @@
 import os
 import re
 import traceback
+from . import paths
 from .db import gatherPodcastSources, gatherSettings, gatherEpisodePaths, insertPodcast, insertDownloadedEpisode, podcastsMissingMetadata, updatePodcastMetadata
 from .downloader import AUDIO_EXTENSIONS, episodeBaseName
 from .episode_extras import saveEpisodeExtras
@@ -20,10 +21,10 @@ def syncOPML(db_file, opml_file):
 
 ## Audio files in a podcast's folder that the database does not know about
 def findUnknownFiles(podcast_dir, known_paths):
-    if not os.path.isdir(podcast_dir):
+    if not os.path.isdir(paths.onDisk(podcast_dir)):
         return {}
     unknown = {}
-    for file_name in sorted(os.listdir(podcast_dir)):
+    for file_name in sorted(os.listdir(paths.onDisk(podcast_dir))):
         base_name, extension = os.path.splitext(file_name)
         file_path = podcast_dir + "/" + file_name
         if extension.lower() in AUDIO_EXTENSIONS and file_path not in known_paths:

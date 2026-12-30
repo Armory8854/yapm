@@ -1,0 +1,5 @@
+# The user that YAPM runs as. The episodes go into the home folder of this user
+yapm_user=""
+
+# Flags, like --port 9000. They go before /etc/yapm/yapm.conf
+yapm_args=""

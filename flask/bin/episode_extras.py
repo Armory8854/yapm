@@ -1,6 +1,7 @@
 import hashlib
 import os
 import requests
+from . import paths
 from .db import getEpisodeDB, saveChapters, saveImage, updateEpisodeExtras
 from .parser import fetchChapters
 from .util import REQUEST_HEADERS
@@ -20,16 +21,17 @@ def episodeLength(entry):
 ## Most episodes in a season share one picture, so the file is named after its link
 def episodeArt(art_url):
     file_path = ART_DIR + "/" + hashlib.sha256(art_url.encode()).hexdigest()[:20] + ".jpg"
-    if os.path.isfile(file_path):
+    save_path = paths.onDisk(file_path)
+    if os.path.isfile(save_path):
         return file_path
     r = requests.get(art_url, headers=REQUEST_HEADERS, timeout=30)
     r.raise_for_status()
     if not r.headers.get("Content-Type", "").startswith("image/"):
         raise ValueError("not a picture")
-    os.makedirs(ART_DIR, exist_ok=True)
-    with open(file_path + ".part", "wb") as f:
+    os.makedirs(paths.onDisk(ART_DIR), exist_ok=True)
+    with open(save_path + ".part", "wb") as f:
         f.write(r.content)
-    os.replace(file_path + ".part", file_path)
+    os.replace(save_path + ".part", save_path)
     return file_path
 
 ## Saves an episode's length and own picture. Without a picture it keeps the podcast's cover

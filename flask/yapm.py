@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 import traceback
@@ -5,7 +6,8 @@ from datetime import date
 from urllib.parse import quote
 import nh3
 import schedule
-from flask import Flask, render_template, request, url_for, flash, redirect, send_file, request, jsonify
+from flask import Flask, render_template, request, url_for, flash, redirect, send_file, send_from_directory, jsonify
+from bin import paths
 from bin.api import createApi
 from bin.auth import initAuth
 from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload, updateFeedNow
@@ -14,15 +16,23 @@ from bin.episode_extras import fetchChaptersOnce
 from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue
 from bin.util import isWebLink
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
-from bin.podcast_index import searchForPodcasts
+from bin.podcast_index import NoKey, searchForPodcasts
 from bin.restore import syncOPML, restoreFromDisk
 
 def create_app():
     app = Flask(__name__, static_url_path='/static', static_folder = 'static')
 
-    db_file = "data/database.db"
-    opml_file = "data/subscriptions.opml"
-    auth_file = "data/auth.json"
+    db_file = paths.DATA + "/database.db"
+    opml_file = paths.DATA + "/subscriptions.opml"
+    auth_file = paths.DATA + "/auth.json"
+
+    # Podcasts and pictures can be in another folder than the program's own files
+    def staticFile(filename):
+        for name, folder in (("podcasts/", paths.PODCASTS), ("image/", paths.IMAGES)):
+            if filename.startswith(name):
+                return send_from_directory(os.path.abspath(folder), filename[len(name):])
+        return app.send_static_file(filename)
+    app.view_functions["static"] = staticFile
 
     initDB(db_file)
     appLogins = initAuth(app, auth_file)
@@ -88,13 +98,15 @@ def create_app():
     @app.route("/settings")
     def settings(name=None):
         settings_dict = gatherSettings(db_file)
+        if settings_dict["download_dir"] == "static/podcasts":
+            settings_dict["download_dir"] = paths.PODCASTS
         titles, _, urls = gatherPodcastSources(db_file)
         limits = gatherDownloadLimits(db_file)
         subscriptions = [{"title": title, "url": url, "limit": limits[url]} for title, url in zip(titles, urls)]
         links = gatherSupportLinks(db_file)
         for podcast in subscriptions:
             podcast["support"] = links[podcast["url"]]
-        return render_template('settings.html', settings=settings_dict, subscriptions=subscriptions, missing=countMissing(db_file), apps=appLogins())
+        return render_template('settings.html', settings=settings_dict, subscriptions=subscriptions, missing=countMissing(db_file), fixed_folder=bool(paths.DOWNLOADS), apps=appLogins())
 
     @app.route("/search")
     def search(name=None):
@@ -103,6 +115,8 @@ def create_app():
         if search_term:
             try:
                 search_list = searchForPodcasts(search_term)
+            except NoKey:
+                flash("Searching by name needs a Podcast Index key. You can still paste an RSS link.", "error")
             except Exception:
                 traceback.print_exc()
                 flash("Search is not working right now. You can still paste an RSS link.", "error")
@@ -121,6 +135,11 @@ def create_app():
     def podcasts(name=None):
         return render_template('podcasts.html', podcasts=gatherSupportLinks(db_file).values())
 
+    def audioLink(row):
+        if not row["downloaded"]:
+            return row["episode_link"]
+        return "/" + quote(row["file_path"]) if row["file_path"].startswith("static/") else f"/episode-file/{row['episode_id']}"
+
     # Everything the player needs, newest first. Episodes that are not downloaded play from the podcast's own server
     @app.route("/episodes")
     def episodes(name=None):
@@ -128,7 +147,7 @@ def create_app():
             "id": row["episode_id"],
             "name": row["episode_title"],
             "artist": row["podcast_title"],
-            "url": "/" + quote(row["file_path"]) if row["downloaded"] else row["episode_link"],
+            "url": audioLink(row),
             "downloaded": bool(row["downloaded"]),
             "has_link": isWebLink(row["episode_link"]),
             "cover_art_url": "/" + quote(row["episode_image"]),
@@ -140,6 +159,15 @@ def create_app():
         response.headers["Cache-Control"] = "private, no-cache"
         response.add_etag()
         return response.make_conditional(request)
+
+    # Episodes in a download folder that the user chose
+    @app.route("/episode-file/<int:episode_id>")
+    def episode_file(episode_id):
+        episode = getEpisodeDB(db_file, episode_id)
+        file_path = os.path.abspath(paths.onDisk(episode["file_path"])) if episode and episode["downloaded"] else ""
+        if not os.path.isfile(file_path):
+            return jsonify(error="No such episode"), 404
+        return send_file(file_path, conditional=True)
 
     # Which lists are shown and played oldest first
     @app.route("/oldest-first", methods=["GET", "POST"])
@@ -194,7 +222,7 @@ def create_app():
         max_downloads = max(rfg('max_downloads', 1, type=int), 0)
         # A checkbox is only sent when it is checked
         download_all = 1 if rfg('download_all') else 0
-        download_dir = rfg('download_dir', '').strip().rstrip("/") or "static/podcasts"
+        download_dir = None if paths.DOWNLOADS else paths.forDatabase(rfg('download_dir', '').strip().rstrip("/"))
         ntfy_url = rfg('ntfy_url', '').strip().rstrip("/")
         played_percent = min(max(rfg('played_percent', 95, type=int), 50), 100)
         delete_played = 1 if rfg('delete_played') else 0

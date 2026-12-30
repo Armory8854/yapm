@@ -17,3 +17,4 @@ ntfy/
 auth.json*
 *.db.bak
 TODO.txt
+dist/
