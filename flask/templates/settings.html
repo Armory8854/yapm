@@ -103,7 +103,7 @@
   </section>
   <section class="panel" id="apps">
     <h2>Apps</h2>
-    <p class="quiet">Apps that use this server, for example on your phone. They can play and mark episodes, but not change your settings or password.</p>
+    <p class="quiet">Apps that use this server, for example on your phone. They can play and mark episodes, and change the settings for downloads and playback. They can't change your password, folders or podcast list.</p>
     {% for app in apps.list %}
     <form class="app-login" method="POST" action="/remove-app" onsubmit="return confirm('Remove this app? It has to be added again before it can open YAPM.')">
       <input type="hidden" name="app" value="{{ app.id }}">

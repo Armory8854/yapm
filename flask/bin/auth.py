@@ -1,6 +1,6 @@
 # Login for the one person who owns this server.
 # The account is kept apart from the database, so rebuilding the database keeps the login.
-# Apps log in with a key of their own, which only opens /api and files, not the settings
+# Apps log in with a key of their own, which only opens /api and files, not the other pages
 import hashlib
 import hmac
 import json

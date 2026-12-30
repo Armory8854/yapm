@@ -24,6 +24,7 @@ Errors have a status and a reason, like `{"error": "No such episode"}`. 401 mean
 | `GET /api/v1/progress` | `id`, `position` in seconds and `played`, only for episodes that were started or played |
 | `GET /api/v1/queue` | Ids of the episodes that play next |
 | `GET /api/v1/downloads` | Ids of the episodes that the server is downloading |
+| `GET /api/v1/settings` | The settings that apps can change, see below. Older servers answer 404 |
 
 The lists of podcasts and episodes have an `ETag`. Send it back as `If-None-Match`, and you get an empty 304 if nothing changed.
 
@@ -52,3 +53,16 @@ Each episode in the list can have:
 | `POST /api/v1/queue` | `{"action": "add", "episodes": [12, 15]}`. The actions are `add` (to the end), `next` (to the front), `remove`, and `move` with a `step` like -1. Returns the new queue |
 | `POST /api/v1/episodes/ID/download` | Downloads it to the server |
 | `DELETE /api/v1/episodes/ID/download` | Deletes that download. The episode stays listed |
+| `POST /api/v1/settings` | Changes the settings you send, like `{"max_downloads": 3}`. Returns all of them |
+| `POST /api/v1/podcasts/ID/download-limit` | `{"limit": 5}` gets the newest 5 episodes of this podcast. Or `"all"`, `"none"`, or `"default"` to follow the settings. Returns all settings |
+
+## Settings
+These are for the server, so they count for every device:
+- `download_all`: true downloads every episode, false only the newest
+- `max_downloads`: how many of the newest, 0 to 9999
+- `delete_played`: true deletes the downloads of played episodes
+- `delete_played_days`: after this many days, 1 to 365
+- `played_percent`: how far into an episode it counts as played, 50 to 100
+- `podcasts`: `id`, `title` and `download_limit` of each podcast. The `id` is only for changing its limit, and `download_limit` is `"default"`, `"all"`, `"none"` or a number
+
+The other settings are only on the web page.

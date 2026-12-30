@@ -13,7 +13,7 @@ from bin.auth import initAuth
 from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload, updateFeedNow
 from bin.new_podcast_source import newPodcastSource
 from bin.episode_extras import fetchChaptersOnce
-from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue
+from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue, withinLimits
 from bin.util import isWebLink
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import NoKey, searchForPodcasts
@@ -219,14 +219,14 @@ def create_app():
     @app.route("/settings-update", methods=[ 'POST' ])
     def settings_update(name=None):
         rfg = request.form.get
-        max_downloads = max(rfg('max_downloads', 1, type=int), 0)
+        max_downloads = withinLimits('max_downloads', rfg('max_downloads', 1, type=int))
         # A checkbox is only sent when it is checked
         download_all = 1 if rfg('download_all') else 0
         download_dir = None if paths.DOWNLOADS else paths.forDatabase(rfg('download_dir', '').strip().rstrip("/"))
         ntfy_url = rfg('ntfy_url', '').strip().rstrip("/")
-        played_percent = min(max(rfg('played_percent', 95, type=int), 50), 100)
+        played_percent = withinLimits('played_percent', rfg('played_percent', 95, type=int))
         delete_played = 1 if rfg('delete_played') else 0
-        delete_played_days = min(max(rfg('delete_played_days', 7, type=int), 1), 365)
+        delete_played_days = withinLimits('delete_played_days', rfg('delete_played_days', 7, type=int))
         flash("Settings saved.")
         updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url, played_percent, delete_played, delete_played_days)
         return redirect(url_for('settings'))

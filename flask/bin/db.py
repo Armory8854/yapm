@@ -603,6 +603,18 @@ def gatherSettings(db_file):
         settings_dict["download_dir"] = paths.DOWNLOADS
     return settings_dict
 
+## The lowest and highest value of the settings that are a number
+SETTING_LIMITS = {"max_downloads": (0, 9999), "played_percent": (50, 100), "delete_played_days": (1, 365)}
+
+def withinLimits(name, value):
+    lowest, highest = SETTING_LIMITS[name]
+    return min(max(value, lowest), highest)
+
+## Only the settings in changes. Their names go into the command, so never pass on names from outside
+def changeSettings(db_file, changes):
+    if changes:
+        executeDB(db_file, f"UPDATE settings SET {', '.join(name + '=?' for name in changes)}", tuple(changes.values()))
+
 ## Udate db, mainly for settings. Without a download_dir, that one stays as it is
 def updateDB(db_file, max_downloads, download_all, download_dir, ntfy_url, played_percent, delete_played, delete_played_days):
     command = "UPDATE settings SET max_downloads=?, download_all=?, download_dir=COALESCE(?, download_dir), ntfy_url=?, played_percent=?, delete_played=?, delete_played_days=?"
