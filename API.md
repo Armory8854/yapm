@@ -1,0 +1,54 @@
+# YAPM for apps
+Addresses for programs that use YAPM as their server. They all start with `/api/v1`, and send and receive JSON. Within version 1 things can be added, but not changed or removed, so ignore anything you don't know. `tools/fake_phone.py` is a working example.
+
+## Logging in
+The user presses **Add an app** in Settings and types the code in the app. Swap it for a key:
+
+```
+POST /api/v1/pair    {"code": "12345678", "name": "My phone"}
+                     {"key": "...", "id": "app-...", "name": "My phone"}
+```
+
+Keep the key secret, and send it with everything else as `Authorization: Bearer KEY`. It works until the user removes the app, or the app sends `POST /api/v1/unpair`.
+
+## Errors
+Errors have a status and a reason, like `{"error": "No such episode"}`. 401 means the key is not valid (anymore), so ask for a new code. 400 is a mistake in what was sent, 403 a wrong code, 404 something that does not exist, and 409 an episode that is playing on another device.
+
+## Reading
+| Address | What you get |
+|---|---|
+| `GET /api/v1/` | Version, the name of this app, and `played_percent`: how far into an episode to mark it as played |
+| `GET /api/v1/podcasts` | `title`, `image`, `unplayed`, `oldest_first`, `support_link` |
+| `GET /api/v1/episodes` | Every episode, newest first: `id`, `title`, `podcast`, `date`, `length` in seconds or null, `image`, `downloaded`, `audio` |
+| `GET /api/v1/episodes/ID` | `description` as HTML, `chapters` with `title` and `startTime`, `support_link` |
+| `GET /api/v1/progress` | `id`, `position` in seconds and `played`, only for episodes that were started or played |
+| `GET /api/v1/queue` | Ids of the episodes that play next |
+| `GET /api/v1/downloads` | Ids of the episodes that the server is downloading |
+
+The lists of podcasts and episodes have an `ETag`. Send it back as `If-None-Match`, and you get an empty 304 if nothing changed.
+
+`image` and `audio` are on the same server. Images need the key like everything else. The `audio` link works without it, because many players can't send one, so don't share it. It supports `Range`, and goes to the podcast's own server if YAPM did not download the episode.
+
+## Playing
+1. When the user presses play, send `POST /api/v1/episodes/ID/play`. The answer has the newest `position` to start from.
+2. Every 10 seconds, and when it pauses, send the position:
+
+```
+POST /api/v1/progress    {"episodes": [{"id": 12, "position": 340}]}
+                         {"episodes": [{"id": 12, "found": true, "taken": false}]}
+```
+
+`taken` means that play was pressed on another device since. The position was not saved, and the app should pause. `found` is false if the episode no longer exists.
+
+Each episode in the list can have:
+- `position` in seconds
+- `age`: how many seconds ago it was reached. The server ignores it if it has a newer one
+- `claim`: true saves it even if another device has the episode. Use it with `age` for what was played while offline
+- `played`: true or false
+
+## Changing things
+| Address | What it does |
+|---|---|
+| `POST /api/v1/queue` | `{"action": "add", "episodes": [12, 15]}`. The actions are `add` (to the end), `next` (to the front), `remove`, and `move` with a `step` like -1. Returns the new queue |
+| `POST /api/v1/episodes/ID/download` | Downloads it to the server |
+| `DELETE /api/v1/episodes/ID/download` | Deletes that download. The episode stays listed |

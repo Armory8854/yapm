@@ -543,6 +543,13 @@ def getCurrentTimeDB(db_file, episode_id):
     con.close()
     return current_time_get
 
+## Position and played mark of every episode that was started or played
+def gatherProgress(db_file):
+    con = sqlite3.connect(db_file)
+    rows = con.execute("SELECT episode_id, current_progress, episode_played FROM episodes WHERE current_progress>0 OR episode_played=1 ORDER BY episode_id").fetchall()
+    con.close()
+    return [{"id": row[0], "position": row[1] or 0, "played": bool(row[2])} for row in rows]
+
 def getDescriptionDB(db_file, episode_id):
     con = sqlite3.connect(db_file)
     result = con.execute("SELECT episode_description FROM episodes WHERE episode_id=?", (episode_id,)).fetchone()

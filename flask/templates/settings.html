@@ -100,6 +100,23 @@
     <p class="quiet">No podcasts yet.</p>
     {% endfor %}
   </section>
+  <section class="panel" id="apps">
+    <h2>Apps</h2>
+    <p class="quiet">Apps that use this server, for example on your phone. They can play and mark episodes, but not change your settings or password.</p>
+    {% for app in apps.list %}
+    <form class="app-login" method="POST" action="/remove-app" onsubmit="return confirm('Remove this app? It has to be added again before it can open YAPM.')">
+      <input type="hidden" name="app" value="{{ app.id }}">
+      <span class="subscription-name"><strong>{{ app.name }}</strong><small>Last used {{ app.last_used|episode_date }}</small></span>
+      <button class="link-button" aria-label="Remove {{ app.name }}">Remove</button>
+    </form>
+    {% endfor %}
+    {% if apps.code %}
+    <p>Type this in the app within {{ apps.minutes }} minutes. It works once.</p>
+    <p class="app-code">{{ apps.code[:4] }} {{ apps.code[4:] }}</p>
+    <p class="quiet">Address of this server: <strong>{{ request.host }}</strong></p>
+    {% endif %}
+    <form method="POST" action="/app-code#apps"><button class="button">{{ "New code" if apps.code else "Add an app" }}</button></form>
+  </section>
   <section class="panel">
     <h2>Import and export</h2>
     <p class="quiet">Move your podcast list to or from another app with an OPML file.</p>

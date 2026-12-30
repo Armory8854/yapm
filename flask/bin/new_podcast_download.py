@@ -222,6 +222,14 @@ def downloadEpisode(db_file, episode_id):
         threading.Thread(target=downloadPicked, args=(db_file, episode_id), daemon=True).start()
     return True
 
+## Deletes a download that the user picked. Returns False if another device is playing it
+def removeDownload(db_file, episode, device):
+    # Positions are saved every 10 seconds while an episode plays
+    if episode["progress_device"] != device and (episode["progress_time"] or 0) > time.time() - 30:
+        return False
+    deleteDownload(db_file, episode["episode_id"])
+    return True
+
 ## Deletes the downloads of episodes that were played a while ago, if the user turned that on
 def deleteOldPlayed(db_file):
     for episode_id, name in gatherOldPlayed(db_file):

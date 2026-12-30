@@ -110,6 +110,11 @@ Forgot your password? Stop YAPM, delete `data/auth.json` and start it again. You
 
 If you access YAPM over the internet, put it behind a reverse proxy with HTTPS, such as [Caddy](https://caddyserver.com). Without HTTPS or a VPN, your password can be read in transit. The proxy must pass on the original `Host` header, which Caddy does by default.
 
+# Apps
+Other programs can use YAPM as their server, for example an app on your phone. They share your positions, played marks and queue with the web page. In Settings, **Add an app** shows a code to type in the app. It works once, for 10 minutes. Apps can't change your settings or password, and you can remove one there if you lose the device.
+
+[API.md](API.md) explains how to make one. `tools/fake_phone.py` is a small one for the command line, to try it out.
+
 # Special Thanks
 This program utilizes many different libraries, and I wanted to give them a special mention here. Without them, this project would have taken a lot longer to get where it is today:
 
