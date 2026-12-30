@@ -246,7 +246,7 @@ First the queue, then the list that you started from, in the order it is shown. 
 YAPM only opens the page and never handles money.
 
 # API
-Other apps can use YAPM as their server. **Settings > Apps > Add an app** shows a code that works once, for 10 minutes, and the app swaps it for its own key. Apps can play, mark, queue and download episodes. They can't open the settings, change the password, or add and remove podcasts. Remove an app in the same place to lock it out.
+Other apps can use YAPM as their server. **Settings > Apps > Add an app** shows a code that works once, for 10 minutes, and the app swaps it for its own key. Apps can play, mark, queue and download episodes, and change how many are downloaded, when played ones are deleted, and when an episode counts as played. They can't change the password, the download folder or the ntfy address, or add and remove podcasts. Remove an app in the same place to lock it out.
 
 [API.md](API.md) describes the addresses. `tools/fake_phone.py` is a command line client to try them with:
 
