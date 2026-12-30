@@ -122,3 +122,6 @@ This program utilizes many different libraries, and I wanted to give them a spec
 2. feedparser for making handling RSS feeds a breeze.
 3. Flask for making web applications easy.
 4. Jupiter Broadcasting for inspiring me to use nixos, and pushing for giving back to developers and creators when possible
+
+# License
+YAPM is under the [GNU GPL, version 3](LICENSE). The letters are [National Park](https://nationalparktypeface.com), under the [SIL Open Font License](flask/static/national-park/OFL.txt).
