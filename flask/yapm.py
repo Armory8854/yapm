@@ -6,11 +6,12 @@ from urllib.parse import quote
 import nh3
 import schedule
 from flask import Flask, render_template, request, url_for, flash, redirect, send_file, request, jsonify
+from bin.api import createApi
 from bin.auth import initAuth
-from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, updateFeedNow
+from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload, updateFeedNow
 from bin.new_podcast_source import newPodcastSource
 from bin.episode_extras import fetchChaptersOnce
-from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue, deleteDownload
+from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue
 from bin.util import isWebLink
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import searchForPodcasts
@@ -24,7 +25,8 @@ def create_app():
     auth_file = "data/auth.json"
 
     initDB(db_file)
-    initAuth(app, auth_file)
+    appLogins = initAuth(app, auth_file)
+    app.register_blueprint(createApi(db_file))
     initOPML(opml_file)
     # A new database gets its subscriptions back from the OPML file
     syncOPML(db_file, opml_file)
@@ -92,7 +94,7 @@ def create_app():
         links = gatherSupportLinks(db_file)
         for podcast in subscriptions:
             podcast["support"] = links[podcast["url"]]
-        return render_template('settings.html', settings=settings_dict, subscriptions=subscriptions, missing=countMissing(db_file))
+        return render_template('settings.html', settings=settings_dict, subscriptions=subscriptions, missing=countMissing(db_file), apps=appLogins())
 
     @app.route("/search")
     def search(name=None):
@@ -180,10 +182,8 @@ def create_app():
         episode = getEpisodeDB(db_file, episode_id) if isinstance(episode_id, int) else None
         if not episode:
             return jsonify(error="No such episode"), 404
-        # Positions are saved every 10 seconds while an episode plays
-        if episode["progress_device"] != request.json.get('device') and (episode["progress_time"] or 0) > time.time() - 30:
+        if not removeDownload(db_file, episode, request.json.get('device')):
             return jsonify(error="Playing on another device"), 409
-        deleteDownload(db_file, episode_id)
         return jsonify(episode_id=episode_id)
 
     # Could get a GET request to change how settings are queried

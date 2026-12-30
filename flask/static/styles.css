@@ -829,6 +829,20 @@ dialog::backdrop {
     font-size: 14px;
 }
 
+.app-login {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 12px 0;
+}
+
+.app-code {
+    font-size: 36px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    margin: 8px 0;
+}
+
 .limit {
     display: flex;
     gap: 8px;
