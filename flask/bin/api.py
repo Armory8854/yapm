@@ -9,9 +9,11 @@ from urllib.parse import quote
 import nh3
 from flask import Blueprint, abort, current_app, g, jsonify, redirect, request, send_file
 from . import paths
-from .db import SETTING_LIMITS, changeSettings, countUnplayed, currentTimeDB, episodesPlayedDB, gatherDownloadLimits, gatherOldestFirst, gatherPlayableEpisodes, gatherPodcastSources, gatherProgress, gatherSettings, gatherSupportLinks, getChaptersDB, getDescriptionDB, getEpisodeDB, playQueue, setDownloadLimit, takeOverDB
+from .db import SETTING_LIMITS, changeSettings, countUnplayed, currentTimeDB, episodesPlayedDB, gatherDownloadLimits, gatherOldestFirst, gatherPlayableEpisodes, gatherPodcastSources, gatherProgress, gatherSettings, gatherSupportLinks, getChaptersDB, getDescriptionDB, getEpisodeDB, getSilence, playQueue, setDownloadLimit, takeOverDB
 from .episode_extras import fetchChaptersOnce
 from .new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload
+from .silence import canScan
+from .streams import askForSilence, sendStream
 from .util import isWebLink
 
 ## A phone's player often can't send a key along, so it is in the link instead.
@@ -59,7 +61,7 @@ def createApi(db_file):
 
     @api.route("/")
     def status():
-        return jsonify(name="YAPM", version=1, device=g.device["name"], played_percent=gatherSettings(db_file)["played_percent"])
+        return jsonify(name="YAPM", version=1, device=g.device["name"], played_percent=gatherSettings(db_file)["played_percent"], can_skip_silence=canScan())
 
     @api.route("/podcasts")
     def podcasts():
@@ -99,7 +101,7 @@ def createApi(db_file):
             chapters = []
         support = next((podcast["used"] for podcast in gatherSupportLinks(db_file, episode["podcast_title"]).values()), "")
         # HTML, without anything that could run code
-        return jsonify(id=episode_id, description=nh3.clean(getDescriptionDB(db_file, episode_id)), chapters=chapters, support_link=support)
+        return jsonify(id=episode_id, description=nh3.clean(getDescriptionDB(db_file, episode_id)), chapters=chapters, support_link=support, silence=getSilence(db_file, episode_id))
 
     # The file, or the podcast's own server if it is not downloaded. auth.py checks the key in the link
     @api.route("/episodes/<int:episode_id>/audio")
@@ -109,6 +111,10 @@ def createApi(db_file):
             return send_file(os.path.abspath(paths.onDisk(episode["file_path"])), conditional=True)
         if not isWebLink(episode["episode_link"]):
             abort(404, "This episode has no audio")
+        # Made up by apps that skip silence. See streams.py
+        code = request.args.get("skip")
+        if code:
+            return sendStream(db_file, episode_id, code)
         return redirect(episode["episode_link"])
 
     # Only the episodes that were started or played
@@ -153,6 +159,13 @@ def createApi(db_file):
         findEpisode(episode_id)
         position, other = takeOverDB(db_file, episode_id, g.device["id"])
         return jsonify(id=episode_id, position=position, other=other)
+
+    # Sent while an episode plays, if the app skips silence. Looks for the pauses if nobody did yet
+    @api.route("/episodes/<int:episode_id>/silence", methods=["POST"])
+    def silence(episode_id):
+        findEpisode(episode_id)
+        code = (request.get_json(silent=True) or {}).get("stream", "")
+        return jsonify(askForSilence(db_file, episode_id, str(code)))
 
     @api.route("/queue")
     def queue():

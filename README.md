@@ -4,7 +4,7 @@ A self hosted podcast server with a web player. It checks your podcasts for new 
 - Downloads in the original format, without converting
 - Streams episodes you have not downloaded
 - Hourly checks, with a number of episodes to keep up with for each podcast
-- Chapters, playback speed, sleep timer, queue and episode search
+- Chapters, playback speed, skipping silence, sleep timer, queue and episode search
 - Notifications through [ntfy](https://ntfy.sh)
 - OPML import and export
 - An [API](API.md) for other apps, and an Android app: [yapm-phone](https://github.com/Armory8854/yapm-phone)
@@ -36,7 +36,7 @@ cp flask/bin/api_config.example.ini flask/bin/api_config.ini
 The key becomes part of the container image, so don't share an image you built with it.
 
 ## Program for Linux
-One download with everything in it, so it needs no Python and no container. It runs as your own user, and only the installer needs root.
+One download with everything in it, so it needs no Python and no container. It runs as your own user, and only the installer needs root. Only [skipping silence](#skipping-silence) needs something else: `ffmpeg`, from your system's packages.
 
 Get the file for your computer from the [releases](https://github.com/Armory8854/yapm/releases). `x86_64` is for normal PCs, and `aarch64` is for 64-bit ARM, like a Raspberry Pi.
 
@@ -228,7 +228,17 @@ Episodes that are not downloaded play from the podcast's own server, straight to
 ## More than one device
 The player saves its position every 10 seconds and when it pauses. Only the device that pressed play last can save, so when you press play somewhere else, the first one stops at its next save and the new one goes on from there. Positions that could not be sent are kept in the browser until YAPM can be reached.
 
-The queue and played marks are shared. The playback speed and sleep timer belong to each browser.
+The queue and played marks are shared. The playback speed, skipping silence and the sleep timer belong to each browser.
+
+## Skipping silence
+**Skip silence** is next to the speed in the player, and each browser and phone has its own. The player jumps over every pause longer than half a second, and leaves about a third of a second of it.
+
+YAPM finds the pauses with `ffmpeg` the first time you play an episode this way. On a Raspberry Pi 4 that takes about 15 to 20 seconds for each hour of audio, and the episode plays normally until then. If anyone used it in the last 30 days, new downloads are looked at right away. It is one episode at a time at the lowest priority, and waits while the processor is at 76°C or more.
+
+- Streams then go through YAPM instead of straight from the podcast's server, so away from home they use your home's upload. YAPM keeps a temporary copy in `/tmp` until nobody has used it for an hour, 500 MB at most for all of them. It is also gone when YAPM stops.
+- If a stream can't go through YAPM, for example because there is no room, it plays normally from the podcast's server.
+- MP3s with a changing bitrate (VBR) play normally, because players can't jump to an exact place in them. The Android app also leaves out other MP3s that have a seek table.
+- How much it saves depends on the podcast. Edited ones often have hardly any pauses left.
 
 ## What plays next
 First the queue, then the list that you started from, in the order it is shown. A downloaded episode is never followed by a stream from the list, to save mobile data.
@@ -265,6 +275,7 @@ A Flask app with SQLite, server side templates, and plain JavaScript without a b
 | `flask/bin/auth.py` | Login, sessions and app logins |
 | `flask/bin/api.py` | The API for apps |
 | `flask/bin/new_podcast_download.py` | Checking feeds, limits and downloading |
+| `flask/bin/silence.py` | Finding the pauses in downloads |
 | `flask/bin/restore.py` | Finding podcasts and episodes again without a database |
 | `flask/static/js/media-player.js` | The player, on every page |
 | `flask/static/js/pages.js` | Changes pages without reloading, so audio keeps playing |

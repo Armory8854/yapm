@@ -20,7 +20,7 @@ Errors have a status and a reason, like `{"error": "No such episode"}`. 401 mean
 | `GET /api/v1/` | Version, the name of this app, and `played_percent`: how far into an episode to mark it as played |
 | `GET /api/v1/podcasts` | `title`, `image`, `unplayed`, `oldest_first`, `support_link` |
 | `GET /api/v1/episodes` | Every episode, newest first: `id`, `title`, `podcast`, `date`, `length` in seconds or null, `image`, `downloaded`, `audio` |
-| `GET /api/v1/episodes/ID` | `description` as HTML, `chapters` with `title` and `startTime`, `support_link` |
+| `GET /api/v1/episodes/ID` | `description` as HTML, `chapters` with `title` and `startTime`, `support_link`, and `silence`, see below |
 | `GET /api/v1/progress` | `id`, `position` in seconds and `played`, only for episodes that were started or played |
 | `GET /api/v1/queue` | Ids of the episodes that play next |
 | `GET /api/v1/downloads` | Ids of the episodes that the server is downloading |
@@ -53,8 +53,24 @@ Each episode in the list can have:
 | `POST /api/v1/queue` | `{"action": "add", "episodes": [12, 15]}`. The actions are `add` (to the end), `next` (to the front), `remove`, and `move` with a `step` like -1. Returns the new queue |
 | `POST /api/v1/episodes/ID/download` | Downloads it to the server |
 | `DELETE /api/v1/episodes/ID/download` | Deletes that download. The episode stays listed |
+| `POST /api/v1/episodes/ID/silence` | Asks for the pauses of an episode, see below |
 | `POST /api/v1/settings` | Changes the settings you send, like `{"max_downloads": 3}`. Returns all of them |
 | `POST /api/v1/podcasts/ID/download-limit` | `{"limit": 5}` gets the newest 5 episodes of this podcast. Or `"all"`, `"none"`, or `"default"` to follow the settings. Returns all settings |
+
+## Silence
+For apps that jump over the pauses in episodes. `GET /api/v1/` has `can_skip_silence`, which is false if the server has no ffmpeg.
+
+`silence` in an episode's details is `null` if it is not downloaded, or if YAPM has not looked for its pauses yet. Otherwise:
+- `pauses`: a list of `[start, end]` in seconds. Jump to `end` when you get to `start`. Don't play them faster instead: players prepare sound ahead of time, so that cuts off words
+- `length`: of the file in seconds. If yours is not the same, it has other ads in it and the pauses are in the wrong places
+- `table`: true if the MP3 has a table for jumping. Android uses it and lands seconds away, so don't skip there
+
+If it is `null` and the user wants to skip silence, send `POST /api/v1/episodes/ID/silence` while the episode plays. It answers with `silence`, and `pending` if YAPM is still looking. Then ask again every 15 seconds or so.
+
+An episode that is not downloaded has to go through YAPM for this. Make up a code each time you load it, like the time in milliseconds, and add it to the `audio` link: `&skip=CODE`. Then send `{"stream": "CODE"}` with `POST /api/v1/episodes/ID/silence`, which is the only place that has the pauses of a stream.
+- YAPM passes the episode on while it comes in. A part that is not there yet takes a moment
+- It goes to the podcast's own server if this does not work. Then `silence` stays `null` and `pending` is false
+- `410` means that YAPM deleted its copy, an hour after it was last used or after a restart. Load the episode again with a new code
 
 ## Settings
 These are for the server, so they count for every device:
