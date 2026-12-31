@@ -72,6 +72,22 @@ An episode that is not downloaded has to go through YAPM for this. Make up a cod
 - It goes to the podcast's own server if this does not work. Then `silence` stays `null` and `pending` is false
 - `410` means that YAPM deleted its copy, an hour after it was last used or after a restart. Load the episode again with a new code
 
+## Listening stats
+The app counts how long something really played, because YAPM can't tell from the positions. Send it now and then while it plays, and when it pauses:
+
+```
+POST /api/v1/listening    {"listening": [{"id": "k3v9x2mq", "day": "2026-12-31", "episode": 12, "seconds": 600, "speed_saved": 150, "silence_saved": 12}]}
+```
+
+- `id`: made up by the app, 8 to 80 letters, numbers, `-` or `_`. Use a new one for each episode and each day
+- `day`: where the user is
+- `seconds`: how long it played by the clock, so 10 minutes of an episode at 2x are 300
+- `speed_saved` and `silence_saved`: how much longer it would have taken without the speed, and without skipping silence. Can be left out
+
+These are totals and not additions: send the same `id` again with higher numbers. It does no harm if one arrives twice. An app can keep them while it is offline, and send up to 1000 at once.
+
+`GET /api/v1/listening?days=7` returns the sums of the last days, the `podcasts` with the most first, and `bars` for each day, or for each month if `days` is more than 31. `parts` of a bar are its podcasts, and `color` is 1 to 8 for the ones with a color of their own. `days=0` is everything.
+
 ## Settings
 These are for the server, so they count for every device:
 - `download_all`: true downloads every episode, false only the newest

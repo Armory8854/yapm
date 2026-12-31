@@ -15,6 +15,8 @@ from bin.new_podcast_source import newPodcastSource
 from bin.episode_extras import fetchChaptersOnce
 from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue, withinLimits, getSilence
 from bin.silence import canScan
+from bin.groups import LONGEST_NAME, deleteGroup, findGroup, gatherGroups, saveGroup
+from bin.stats import gatherStats, lengthText, listeningProblem, saveListening
 from bin.streams import askForSilence, sendStream
 from bin.util import isWebLink
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
@@ -88,6 +90,16 @@ def create_app():
         text = f"{parsed:%b} {parsed.day}"
         return text if parsed.year == date.today().year else f"{text}, {parsed.year}"
 
+    # Under the bars of the stats
+    @app.template_filter("bar_date")
+    def barDate(value, kind, short=False, weekday=False):
+        parsed = date.fromisoformat(value)
+        if kind == "month":
+            return f"{parsed:%b}" if short else f"{parsed:%B %Y}"
+        if short:
+            return f"{parsed:%a}" if weekday else f"{parsed.day}"
+        return f"{parsed:%a, %b} {parsed.day}"
+
     # The player is on every page
     @app.context_processor
     def playerOptions():
@@ -100,7 +112,67 @@ def create_app():
     def index(name=None):
         meta_dict = indexMetaGathering(db_file)
         latest = gatherPlayableEpisodes(db_file, 6)
-        return render_template('index.html', meta_dict=meta_dict, unplayed=countUnplayed(db_file), latest=latest)
+        groups = gatherGroups(db_file)
+        # Podcasts in a group are only in there
+        grouped = {title for group in groups for title in group["podcasts"]}
+        unplayed = countUnplayed(db_file)
+        for group in groups:
+            group["unplayed"] = sum(unplayed.get(title, 0) for title in group["podcasts"])
+        return render_template('index.html', meta_dict=meta_dict, groups=groups, grouped=grouped, images={podcast["title"]: podcast["image"] for podcast in meta_dict}, unplayed=unplayed, latest=latest)
+
+    @app.route("/groups")
+    def groups():
+        return jsonify(gatherGroups(db_file))
+
+    @app.route("/groups/<int:group_id>")
+    def group(group_id):
+        found = findGroup(db_file, group_id)
+        if not found:
+            flash("That group no longer exists.", "error")
+            return redirect(url_for('index'))
+        podcasts = [podcast for podcast in indexMetaGathering(db_file) if podcast["title"] in found["podcasts"]]
+        latest = gatherPlayableEpisodes(db_file, 10, found["podcasts"])
+        return render_template('group.html', group=found, podcasts=podcasts, unplayed=countUnplayed(db_file), latest=latest)
+
+    @app.route("/groups/new", methods=["GET", "POST"])
+    @app.route("/groups/<int:group_id>/edit", methods=["GET", "POST"])
+    def edit_group(group_id=None):
+        found = findGroup(db_file, group_id) if group_id is not None else {"name": "", "podcasts": []}
+        if not found:
+            flash("That group no longer exists.", "error")
+            return redirect(url_for('index'))
+        name, chosen, problem = found["name"], found["podcasts"], None
+        if request.method == "POST":
+            name, chosen = request.form.get("name", ""), request.form.getlist("podcast")
+            saved, problem = saveGroup(db_file, name, chosen, group_id)
+            if saved:
+                return redirect(url_for('group', group_id=saved))
+        # With what was typed, if something is wrong with it
+        podcasts = sorted(indexMetaGathering(db_file), key=lambda podcast: podcast["title"].casefold())
+        return render_template('edit_group.html', group_id=group_id, old_name=found["name"], name=name, chosen=chosen, problem=problem, podcasts=podcasts, longest=LONGEST_NAME)
+
+    @app.route("/groups/<int:group_id>/delete", methods=["POST"])
+    def delete_group(group_id):
+        deleteGroup(db_file, group_id)
+        flash("Deleted the group. Its podcasts are still here.")
+        return redirect(url_for('index'))
+
+    # Listening time, for a week, a month, a year or everything
+    @app.route("/stats")
+    def stats():
+        days = request.args.get("days", 7, int)
+        days = days if days in (7, 30, 365, 0) else 7
+        return render_template('stats.html', stats=gatherStats(db_file, days), days=days, length_text=lengthText)
+
+    # Players send this while they play
+    @app.route("/listening", methods=["POST"])
+    def listening():
+        rows = request.json.get("listening")
+        problem = listeningProblem(rows)
+        if problem:
+            return jsonify(error=problem), 400
+        saveListening(db_file, rows)
+        return jsonify(saved=len(rows))
 
     @app.route("/settings")
     def settings(name=None):
@@ -140,7 +212,8 @@ def create_app():
 
     @app.route("/podcasts")
     def podcasts(name=None):
-        return render_template('podcasts.html', podcasts=gatherSupportLinks(db_file).values())
+        podcasts = sorted(gatherSupportLinks(db_file).values(), key=lambda podcast: podcast["title"].casefold())
+        return render_template('podcasts.html', podcasts=podcasts, groups=gatherGroups(db_file))
 
     def audioLink(row):
         if not row["downloaded"]:

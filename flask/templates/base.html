@@ -16,7 +16,7 @@
     </a>
     {% if session.get("logged_in") %}
     <nav aria-label="Main">
-      {% for endpoints, label in [(["index"], "Home"), (["podcasts"], "Episodes"), (["search", "search_index"], "Add"), (["settings"], "Settings")] %}
+      {% for endpoints, label in [(["index", "group", "edit_group"], "Home"), (["podcasts"], "Episodes"), (["search", "search_index"], "Add"), (["settings"], "Settings")] %}
       <a href="{{ url_for(endpoints[0]) }}"{% if request.endpoint in endpoints %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>

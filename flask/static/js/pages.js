@@ -87,7 +87,7 @@ document.addEventListener('click', (event) => {
   event.preventDefault();
   // Episodes on the home page play right there
   if (link.dataset.episode) {
-    pickEpisode(Number(link.dataset.episode), '');
+    pickEpisode(Number(link.dataset.episode), link.dataset.list || '');
   } else {
     loadPage(link.href);
   }

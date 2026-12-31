@@ -1,9 +1,12 @@
 {% extends "base.html" %}
+{% from "tiles.html" import show, episode_row with context %}
 {% block content %}
 <div class="heading">
   <h1>Your podcasts</h1>
   <div class="buttons">
     <form method="POST" action="/download-new"><button class="button">Check for episodes</button></form>
+    <a class="button" href="/stats">Stats</a>
+    {% if meta_dict %}<a class="button" href="/groups/new">New group</a>{% endif %}
     <a class="button primary" href="/search">Add podcast</a>
   </div>
 </div>
@@ -11,26 +14,22 @@
 <p class="quiet">Nothing here yet. Add a podcast, or import your list from another app in <a href="/settings">Settings</a>.</p>
 {% endif %}
 <div class="shows">
-  {% for podcast in meta_dict %}
-  <a class="show" href="/podcasts?podcast={{ podcast.title|urlencode }}">
-    <img src="/{{ podcast.image|urlencode }}" alt="">
-    <span class="show-title">{{ podcast.title }}</span>
-    <span class="show-count">{{ unplayed.get(podcast.title, 0) }} unplayed</span>
+  {% for group in groups %}
+  <a class="show" href="/groups/{{ group.id }}">
+    <span class="folder" aria-hidden="true">{% for title in group.podcasts[:4] %}<img src="/{{ images[title]|urlencode }}" alt="">{% endfor %}</span>
+    <span class="show-title">{{ group.name }}</span>
+    <span class="show-count">{{ group.unplayed }} unplayed</span>
   </a>
+  {% endfor %}
+  {% for podcast in meta_dict if podcast.title not in grouped %}
+  {{ show(podcast, unplayed) }}
   {% endfor %}
 </div>
 {% if latest %}
 <h2>Latest episodes</h2>
 <div class="list">
   {% for episode in latest %}
-  <a class="row" data-episode="{{ episode.episode_id }}" href="/podcasts?episode={{ episode.episode_id }}">
-    <img src="/{{ episode.episode_image|urlencode }}" alt="">
-    <span class="row-text">
-      <span class="row-title">{{ episode.episode_title }}</span>
-      <span class="row-meta">{{ episode.podcast_title }} · {{ episode.episode_date|episode_date }}{% if episode.episode_length %} · {{ [(episode.episode_length / 60)|round|int, 1]|max }} min{% endif %}{% if not episode.downloaded %} · Stream{% endif %}</span>
-    </span>
-    <span class="row-tag">{% if episode.episode_played %}Played{% endif %}</span>
-  </a>
+  {{ episode_row(episode) }}
   {% endfor %}
 </div>
 {% endif %}

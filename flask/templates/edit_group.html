@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% set title = "Edit " ~ old_name if group_id is not none else "New group" %}
+{% block title %}{{ title }} - YAPM{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+{% if problem %}<p class="notice error" role="alert">{{ problem }}</p>{% endif %}
+<form class="group-form" method="POST">
+  <label class="field-label" for="group-name">Name</label>
+  <input type="text" id="group-name" name="name" value="{{ name }}" maxlength="{{ longest }}" autocomplete="off" required>
+  <fieldset>
+    <legend>Podcasts</legend>
+    {% for podcast in podcasts %}
+    <label class="choice">
+      <input type="checkbox" name="podcast" value="{{ podcast.title }}"{% if podcast.title in chosen %} checked{% endif %}>
+      <img src="/{{ podcast.image|urlencode }}" alt="">
+      <span>{{ podcast.title }}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  <div class="buttons">
+    <button class="button primary">Save</button>
+    <a class="button" href="{{ "/groups/" ~ group_id if group_id is not none else "/" }}">Cancel</a>
+  </div>
+</form>
+{% if group_id is not none %}
+<form method="POST" action="/groups/{{ group_id }}/delete" onsubmit="return confirm('Delete this group? Its podcasts stay.')">
+  <button class="link-button">Delete group</button>
+</form>
+{% endif %}
+{% endblock %}
