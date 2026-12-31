@@ -11,11 +11,12 @@ permissions:
 
 jobs:
   build:
+    name: ${{ matrix.kind }} ${{ matrix.cpu }}
     strategy:
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
         kind: [glibc, musl]
-    runs-on: ${{ matrix.runner }}
+        cpu: [x86_64, aarch64]
+    runs-on: ${{ matrix.cpu == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -24,7 +25,7 @@ jobs:
           VERSION: ${{ github.ref_name }}
       - uses: actions/upload-artifact@v7
         with:
-          name: yapm-${{ matrix.kind }}-${{ matrix.runner }}
+          name: yapm-${{ matrix.kind }}-${{ matrix.cpu }}
           path: dist/*.tar.gz
           if-no-files-found: error
 
