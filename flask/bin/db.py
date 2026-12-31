@@ -39,6 +39,7 @@ init_episodes_command = """ CREATE TABLE IF NOT EXISTS episodes(
     progress_device TEXT,
     played_time REAL,
     file_deleted INTEGER DEFAULT 0,
+    silence TEXT,
     UNIQUE(podcast_title, episode_title, episode_date),
     FOREIGN KEY(podcast_title) REFERENCES podcasts(podcast_title)
 );"""
@@ -92,6 +93,10 @@ def addNewColumns(db_file):
         # When it was marked as played, and if its download was deleted, so it is not downloaded again
         ("episodes", "played_time", "REAL"),
         ("episodes", "file_deleted", "INTEGER DEFAULT 0"),
+        # The pauses in the downloaded file as JSON, empty until silence.py looked for them
+        ("episodes", "silence", "TEXT"),
+        # When someone last played an episode with skipping silence on
+        ("settings", "silence_used", "REAL DEFAULT 0"),
         # Empty uses the setting for all podcasts, 0 is every episode, -1 is none
         ("podcasts", "download_limit", "INTEGER"),
         # Added by the user, and used instead of the feed's own link in podcast_value_link
@@ -154,7 +159,8 @@ def initDB(db_file):
             played_percent INTEGER DEFAULT 95,
             play_queue TEXT DEFAULT '[]',
             delete_played INTEGER DEFAULT 0,
-            delete_played_days INTEGER DEFAULT 7
+            delete_played_days INTEGER DEFAULT 7,
+            silence_used REAL DEFAULT 0
         );"""
         init_lightning_command = """ CREATE TABLE IF NOT EXISTS lightning(
             podcast_title TEXT,
@@ -284,6 +290,35 @@ def gatherDownloadLimits(db_file):
 def setDownloadLimit(db_file, podcast_url, download_limit):
     executeDB(db_file, "UPDATE podcasts SET download_limit=? WHERE podcast_url=?", (download_limit, podcast_url))
 
+# Skipping silence #
+SILENCE_USED = 30 * 86400
+
+## Remembers that someone wants to skip silence. Once a day is enough
+def markSilenceUsed(db_file):
+    executeDB(db_file, "UPDATE settings SET silence_used=? WHERE COALESCE(silence_used, 0)<?", (time.time(), time.time() - 86400))
+
+## If someone did in the last 30 days, so new downloads can be ready for it
+def usesSilence(db_file):
+    return (gatherSettings(db_file)["silence_used"] or 0) > time.time() - SILENCE_USED
+
+## If it is a download that nobody looked for pauses in yet
+def needsScan(db_file, episode_id):
+    con = sqlite3.connect(db_file)
+    row = con.execute("SELECT 1 FROM episodes WHERE episode_id=? AND downloaded=1 AND silence IS NULL", (episode_id,)).fetchone()
+    con.close()
+    return row is not None
+
+## Only if it is still the same file, because it can be deleted during the scan
+def saveSilence(db_file, episode_id, file_path, silence):
+    executeDB(db_file, "UPDATE episodes SET silence=? WHERE episode_id=? AND file_path=? AND downloaded=1", (silence, episode_id, file_path))
+
+## None if nobody looked for them yet, or if the episode is not downloaded
+def getSilence(db_file, episode_id):
+    con = sqlite3.connect(db_file)
+    row = con.execute("SELECT silence FROM episodes WHERE episode_id=? AND downloaded=1", (episode_id,)).fetchone()
+    con.close()
+    return json.loads(row[0]) if row and row[0] else None
+
 # Support links #
 ## Pages where people support a podcast. Only plain names, because saved descriptions have "-" where lines ended
 SUPPORT_PAGE = re.compile(r"\b(patreon\.com/(?:cw?/|join/)?(?!(?:posts|user|join|collection|cw?)\b)\w+|ko-fi\.com/\w+|buymeacoffee\.com/\w+)", re.ASCII | re.IGNORECASE)
@@ -383,7 +418,7 @@ def playQueue(db_file, action=None, episode_ids=(), step=0):
 def podcastDownloaded(db_file, episode_id, file_path):
     con = sqlite3.connect(db_file)
     cur = con.cursor()
-    command = "UPDATE episodes SET downloaded=1, file_deleted=0, file_path=? WHERE episode_id=?"
+    command = "UPDATE episodes SET downloaded=1, file_deleted=0, silence=NULL, file_path=? WHERE episode_id=?"
     cur.execute(command, (file_path, episode_id))
     # Replaces an entry that was restored from only the file name
     cur.execute("DELETE FROM episodes WHERE file_path=? AND episode_link='' AND episode_id!=?", (file_path, episode_id))
@@ -398,7 +433,7 @@ def insertDownloadedEpisode(db_file, podcast_title, episode_link, episode_title,
     command = """INSERT INTO episodes(podcast_title, episode_link, episode_title, episode_date, episode_image, episode_description, file_path, episode_played, downloaded, current_progress, episode_chapters)
         VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, 0, ?)
         ON CONFLICT(podcast_title, episode_title, episode_date)
-        DO UPDATE SET downloaded=1, file_deleted=0, file_path=excluded.file_path WHERE downloaded=0"""
+        DO UPDATE SET downloaded=1, file_deleted=0, silence=NULL, file_path=excluded.file_path WHERE downloaded=0"""
     cur.execute(command, (podcast_title, episode_link, episode_title, episode_date, episode_image, str(episode_description).replace("\n","-"), file_path, episode_chapters))
     inserted = cur.rowcount == 1
     con.commit()
@@ -414,7 +449,7 @@ def deleteDownload(db_file, episode_id):
         row = con.execute("SELECT file_path FROM episodes WHERE episode_id=? AND downloaded=1", (episode_id,)).fetchone()
         if not row:
             return False
-        con.execute("UPDATE episodes SET downloaded=0, file_deleted=1, file_path='', missing_count=0, retry_after=0 WHERE episode_id=?", (episode_id,))
+        con.execute("UPDATE episodes SET downloaded=0, file_deleted=1, silence=NULL, file_path='', missing_count=0, retry_after=0 WHERE episode_id=?", (episode_id,))
         # Episodes with nearly the same name and date can share a file
         if not con.execute("SELECT 1 FROM episodes WHERE file_path=? AND downloaded=1", row).fetchone():
             try:

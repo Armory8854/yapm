@@ -3,7 +3,10 @@ const SAVE_INTERVAL = 10;  // seconds of playback between saves
 const CATCH_UP_INTERVAL = 30000;  // milliseconds between checks for a newer position while paused
 const TAKE_OVER_TIME = 60000;     // milliseconds after pressing play that a newer position is still used
 const SKIP_SECONDS = 30;
+const ASK_INTERVAL = 15000;   // milliseconds between asking for the pauses of an episode
+const SHORTEST_JUMP = 0.2;    // seconds. Shorter ones save nothing
 const SPEED_KEY = 'yapm-speed';
+const SKIP_SILENCE_KEY = 'yapm-skip-silence';
 const HIDE_PLAYED_KEY = 'yapm-hide-played';
 const ONLY_DOWNLOADED_KEY = 'yapm-only-downloaded';
 const UNSAVED_KEY = 'yapm-unsaved';
@@ -41,6 +44,14 @@ let beforeQueue = null;      // where to go on after them: the id of the episode
 let playedPercent = 100;    // how far into an episode it counts as played, from the settings
 let pastMark = false;       // the episode got that far, so it is not marked again until it goes back
 let chapters = [];
+let speed = 1;
+let pauses = [];            // [start, end] of each one to skip
+let skipSilence = false;    // chosen in this browser
+let silence = null;         // the pauses that the server found, and the length of its file
+let canAsk = true;          // the server has not said that there is nothing to wait for
+let asking = false;
+let pauseTimer = null;
+let jumping = false;        // over a pause, which the user did not ask for
 let ready = false;          // the episode is loaded and at its saved position
 let playWhenReady = false;
 let lastSaved = null;       // whole seconds, as stored in the database
@@ -230,10 +241,10 @@ async function fetchPosition(id) {
 async function fetchDetails(id) {
   try {
     const response = await apiFetch(`/episode-metadata?episode_id=${id}`);
-    const { episode_chapters: found, episode_description: description, support_link: support } = await response.json();
+    const { episode_chapters: found, episode_description: description, support_link: support, silence: pauseList } = await response.json();
     // The server's way of saying there are none
     const none = !found || (found.length === 1 && found[0].title === 'No Chapters');
-    return { chapters: none ? [] : found, description, support };
+    return { chapters: none ? [] : found, description, support, silence: pauseList };
   } catch (error) {
     console.error(error);
     return { chapters: [], description: '' };
@@ -661,6 +672,8 @@ async function loadEpisode(episode, autoplay, before = null) {
   current = episode;
   beforeQueue = before;
   chapters = [];
+  canAsk = true;
+  usePauses(null);
   lastSaved = null;
   showEpisode(episode);
   localStorage.setItem(LAST_EPISODE_KEY, JSON.stringify({ id: episode.id, queue, before }));
@@ -691,6 +704,8 @@ async function loadEpisode(episode, autoplay, before = null) {
     // It may already be playing from there
     if (!prepared || !autoplay || start !== position) audio.currentTime = start;
     ready = true;
+    usePauses(details.silence || null);
+    askForPauses();
     showChapters();
     showProgress();
     showLockScreenPosition();
@@ -743,6 +758,7 @@ function togglePlay() {
 function seekTo(seconds) {
   if (!ready) return;
   picked = true;
+  jumping = false;
   audio.currentTime = Math.min(Math.max(seconds, 0), audio.duration);
   if (audio.paused) pressed();
 }
@@ -1194,10 +1210,12 @@ function togglePlayerView() {
 
 // Speed //
 
-function setSpeed(speed) {
+function setSpeed(chosen) {
+  speed = chosen;
   // The default is what the browser goes back to when it loads the next episode
   audio.defaultPlaybackRate = speed;
   audio.playbackRate = speed;
+  checkPauses();
 }
 
 function restoreSpeed() {
@@ -1209,6 +1227,86 @@ function restoreSpeed() {
     localStorage.setItem(SPEED_KEY, select.value);
     setSpeed(Number(select.value));
   });
+}
+
+// Skipping silence //
+
+// Jumps over pauses. Playing them faster cuts off words, because browsers prepare the sound ahead of time.
+// A jump takes about a tenth of a second, which is silent too
+
+// found is what the server knows, or null if it did not look yet
+function usePauses(found) {
+  silence = found;
+  jumping = false;
+  // Another length means other ads, so the pauses would be in the wrong places
+  const fits = silence && current?.downloaded && Math.abs(silence.length - audio.duration) < 5;
+  pauses = skipSilence && fits ? silence.pauses : [];
+  let note = '';
+  if (skipSilence && current && ready) {
+    if (!current.downloaded) note = 'Not in streams';
+    else if (silence && !fits) note = 'Not in this file';
+    else if (!silence && canAsk) note = 'Looking for pauses';
+  }
+  byId('silence-note').textContent = note;
+  checkPauses();
+}
+
+// The server looks for the pauses when this is asked for the first time, which takes a minute or so
+async function askForPauses() {
+  if (!skipSilence || silence || !canAsk || asking || !ready || audio.paused || !current.downloaded) return;
+  const { id } = current;
+  asking = true;
+  try {
+    const response = await post('/episode-silence', { episode_id: id });
+    const answer = await response.json();
+    if (ready && current.id === id) {
+      canAsk = answer.pending;
+      usePauses(answer.silence);
+    }
+  } catch (error) {
+    // Asks again later
+    console.error(error);
+  }
+  asking = false;
+}
+
+function connectSilence() {
+  const box = byId('skip-silence');
+  // Without ffmpeg on the server, the choice is not there
+  skipSilence = !box.parentElement.hidden && localStorage.getItem(SKIP_SILENCE_KEY) === '1';
+  box.checked = skipSilence;
+  box.addEventListener('change', () => {
+    skipSilence = box.checked;
+    localStorage.setItem(SKIP_SILENCE_KEY, skipSilence ? '1' : '0');
+    usePauses(silence);
+    askForPauses();
+  });
+  audio.addEventListener('playing', askForPauses);
+  setInterval(askForPauses, ASK_INTERVAL);
+}
+
+// Jumps if it is in a pause, or comes back when the next one starts
+function checkPauses() {
+  clearTimeout(pauseTimer);
+  if (!ready || audio.paused || audio.seeking) return;
+  const now = audio.currentTime;
+  const pause = pauses.find(([, end]) => end > now + SHORTEST_JUMP);
+  if (!pause) return;
+  const [start, end] = pause;
+  if (now < start) {
+    pauseTimer = setTimeout(checkPauses, (start - now) / speed * 1000);
+  } else if (isLoaded(end)) {
+    jumping = true;
+    audio.currentTime = end;
+  }
+}
+
+// Waiting for the server would take longer than the pause
+function isLoaded(seconds) {
+  for (let i = 0; i < audio.buffered.length; i++) {
+    if (audio.buffered.start(i) <= seconds && seconds + 1 < audio.buffered.end(i)) return true;
+  }
+  return false;
 }
 
 // Sleep timer //
@@ -1257,7 +1355,15 @@ function connectAudio() {
     // Phones can miss the update when the next episode starts, and then stay at the end of the last one
     if (Math.abs(audio.currentTime - lockScreenTime) >= SAVE_INTERVAL) showLockScreenPosition();
   });
-  audio.addEventListener('seeked', () => savePosition());
+  audio.addEventListener('seeked', () => {
+    // Jumps over pauses happen every few seconds, so those wait for the next save
+    if (!jumping) savePosition();
+    jumping = false;
+  });
+  // Also after waiting for data, when the timer is no longer right
+  for (const name of ['timeupdate', 'playing', 'seeked']) {
+    audio.addEventListener(name, checkPauses);
+  }
   for (const name of ['seeked', 'playing', 'pause', 'ratechange', 'durationchange']) {
     audio.addEventListener(name, showLockScreenPosition);
   }
@@ -1350,6 +1456,7 @@ function connectMediaSession() {
 // Left over from the last visit. The first episode waits for this before it asks for its position
 pendingSave = sendAllUnsaved();
 restoreSpeed();
+connectSilence();
 connectAudio();
 connectSleep();
 connectButtons();

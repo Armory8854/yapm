@@ -3,6 +3,9 @@ FROM docker.io/python:3.14-alpine
 COPY flask/ /app
 COPY requirements.txt /app/requirements.txt
 
+# For skipping silence
+RUN apk add --no-cache ffmpeg
+
 RUN cd /app && \
     pip install --prefer-binary -r requirements.txt && \
     mkdir -p /app/data

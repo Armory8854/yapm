@@ -58,6 +58,10 @@
             </select>
             <span class="quiet" id="sleep-left"></span>
           </label>
+          <label class="speed"{% if not can_skip_silence %} hidden{% endif %}>
+            <input type="checkbox" id="skip-silence"> Skip silence
+            <span class="quiet" id="silence-note" role="status"></span>
+          </label>
           <a class="button primary" id="support-podcast" target="_blank" rel="noopener noreferrer" hidden>Support this podcast</a>
         </div>
         <button class="row up-next" id="next-episode" hidden>

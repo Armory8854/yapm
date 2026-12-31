@@ -13,7 +13,8 @@ from bin.auth import initAuth
 from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload, updateFeedNow
 from bin.new_podcast_source import newPodcastSource
 from bin.episode_extras import fetchChaptersOnce
-from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue, withinLimits
+from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue, withinLimits, getSilence
+from bin.silence import askForSilence, canScan
 from bin.util import isWebLink
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import NoKey, searchForPodcasts
@@ -85,6 +86,11 @@ def create_app():
             return value or ""
         text = f"{parsed:%b} {parsed.day}"
         return text if parsed.year == date.today().year else f"{text}, {parsed.year}"
+
+    # The player is on every page
+    @app.context_processor
+    def playerOptions():
+        return {"can_skip_silence": canScan()}
 
     def downloadSchedule():
         schedule.every().hour.do(safeDownload)
@@ -302,6 +308,11 @@ def create_app():
             return jsonify(error="No such episode"), 404
         return jsonify(position=found[0], other=found[1])
 
+    # Sent while an episode plays, if this browser skips silence. Looks for the pauses if nobody did yet
+    @app.route("/episode-silence", methods=['POST'])
+    def episode_silence(name=None):
+        return jsonify(askForSilence(db_file, request.json.get('episode_id')))
+
     # I need to combine new & remove source to use a method variable
     # That said method should be "add" or "remove", with the method changing logic
     @app.route("/new-source",methods=['POST'])
@@ -351,7 +362,7 @@ def create_app():
         description = nh3.clean(getDescriptionDB(db_file, episode_id))
         podcast_title = (getEpisodeDB(db_file, episode_id) or {}).get("podcast_title", "")
         support = next((podcast["used"] for podcast in gatherSupportLinks(db_file, podcast_title).values()), "")
-        return jsonify(episode_id=episode_id, episode_chapters=getChaptersDB(db_file, episode_id), episode_description=description, support_link=support)
+        return jsonify(episode_id=episode_id, episode_chapters=getChaptersDB(db_file, episode_id), episode_description=description, support_link=support, silence=getSilence(db_file, episode_id))
 
     ## Hourly Downloads ##
     # Initiate the hourly scheduler here

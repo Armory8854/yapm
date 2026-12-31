@@ -11,6 +11,7 @@ from .parser import dateParser, dictCreation, getEpisodeLink
 from .db import insertEntry, deleteDownload, downloadSearch, episodeMissing, gatherDownloadLimits, gatherEpisodeLinks, gatherKnownEpisodes, gatherOldPlayed, gatherSettings, getEpisodeDB, insertListedEpisodes, podcastDownloaded, saveFeedSupportLink, updateEpisodeLink
 from .downloader import EpisodeMissing, episodeDownload
 from .episode_extras import episodeLength, fetchChaptersOnce, fetchImageOnce, saveEpisodeExtras
+from .silence import scanDownload
 from .ntfy import ntfyMessage, ntfyNewEpisodes, ntfyDownloadFailed, ntfyEpisodeMissing
 
 # More than this mostly makes a Raspberry Pi's SD card the bottleneck
@@ -160,6 +161,7 @@ def saveEpisode(db_file, episode_id, podcast_title, episode_link, episode_title,
             podcastDownloaded(db_file, episode_id, file_path)
             fetchChaptersOnce(db_file, episode_id)
             fetchImageOnce(db_file, episode_id)
+            scanDownload(db_file, episode_id)
             return True
     except EpisodeMissing as e:
         print(f"{podcast_title} - {episode_title} is not available: {e}")
