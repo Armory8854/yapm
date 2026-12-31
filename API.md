@@ -19,6 +19,7 @@ Errors have a status and a reason, like `{"error": "No such episode"}`. 401 mean
 |---|---|
 | `GET /api/v1/` | Version, the name of this app, and `played_percent`: how far into an episode to mark it as played |
 | `GET /api/v1/podcasts` | `title`, `image`, `unplayed`, `oldest_first`, `support_link` |
+| `GET /api/v1/groups` | `id`, `name`, `oldest_first`, and `podcasts` with their titles. Older servers answer 404 |
 | `GET /api/v1/episodes` | Every episode, newest first: `id`, `title`, `podcast`, `date`, `length` in seconds or null, `image`, `downloaded`, `audio` |
 | `GET /api/v1/episodes/ID` | `description` as HTML, `chapters` with `title` and `startTime`, `support_link`, and `silence`, see below |
 | `GET /api/v1/progress` | `id`, `position` in seconds and `played`, only for episodes that were started or played |
@@ -26,7 +27,7 @@ Errors have a status and a reason, like `{"error": "No such episode"}`. 401 mean
 | `GET /api/v1/downloads` | Ids of the episodes that the server is downloading |
 | `GET /api/v1/settings` | The settings that apps can change, see below. Older servers answer 404 |
 
-The lists of podcasts and episodes have an `ETag`. Send it back as `If-None-Match`, and you get an empty 304 if nothing changed.
+The lists of podcasts, groups and episodes have an `ETag`. Send it back as `If-None-Match`, and you get an empty 304 if nothing changed.
 
 `image` and `audio` are on the same server. Images need the key like everything else. The `audio` link works without it, because many players can't send one, so don't share it. It supports `Range`, and goes to the podcast's own server if YAPM did not download the episode.
 

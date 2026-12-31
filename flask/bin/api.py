@@ -13,6 +13,7 @@ from .db import SETTING_LIMITS, changeSettings, countUnplayed, currentTimeDB, ep
 from .episode_extras import fetchChaptersOnce
 from .new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload
 from .silence import canScan
+from .groups import gatherGroups
 from .stats import gatherStats, listeningProblem, saveListening
 from .streams import askForSilence, sendStream
 from .util import isWebLink
@@ -77,6 +78,11 @@ def createApi(db_file):
             "oldest_first": title in oldest_first,
             "support_link": support[url]["used"],
         } for title, image, url in zip(titles, images, urls)])
+
+    # Folders of podcasts, by name
+    @api.route("/groups")
+    def groups():
+        return unlessSame(gatherGroups(db_file))
 
     # Every episode that can be played, newest first
     @api.route("/episodes")
