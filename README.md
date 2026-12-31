@@ -5,6 +5,7 @@ A self hosted podcast server with a web player. It checks your podcasts for new 
 - Streams episodes you have not downloaded
 - Hourly checks, with a number of episodes to keep up with for each podcast
 - Chapters, playback speed, skipping silence, sleep timer, queue and episode search
+- Listening stats, and groups of podcasts
 - Notifications through [ntfy](https://ntfy.sh)
 - OPML import and export
 - An [API](API.md) for other apps, and an Android app: [yapm-phone](https://github.com/Armory8854/yapm-phone)
@@ -204,7 +205,7 @@ podman exec podman_yapm python -c "import sqlite3; sqlite3.connect('data/databas
 
 With the Linux program, stop the service first, copy `/var/lib/yapm` with `cp -r`, and start it again.
 
-If the database is missing when YAPM starts, it adds the podcasts from `subscriptions.opml` again, and finds the episodes that are in `podcasts/`. Settings, positions, played marks and the queue are only in the database, so those start over.
+If the database is missing when YAPM starts, it adds the podcasts from `subscriptions.opml` again, and finds the episodes that are in `podcasts/`. Settings, positions, played marks, groups, stats and the queue are only in the database, so those start over.
 
 # Access from outside your network
 YAPM itself only speaks HTTP, so your password can be read in transit unless something encrypts it. Use one of these:
@@ -239,6 +240,12 @@ YAPM finds the pauses with `ffmpeg` the first time you play an episode this way.
 - If a stream can't go through YAPM, for example because there is no room, it plays normally from the podcast's server.
 - MP3s with a changing bitrate (VBR) play normally, because players can't jump to an exact place in them. The Android app also leaves out other MP3s that have a seek table.
 - How much it saves depends on the podcast. Edited ones often have hardly any pauses left.
+
+## Groups
+**New group** on the home page puts podcasts together in a folder. A podcast can be in more than one group, and is then only in its folders on the home page. An episode that you play from a folder is followed by the next one of that group. **Show** on the Episodes page has the groups too, and each one has its own order. Deleting a group keeps its podcasts.
+
+## Listening stats
+**Stats** on the home page shows how long you listened, to which podcasts, and how much time the speed and skipping silence saved. It only counts while something plays, on all your devices, and starts with the version that added it. The phone app counts from version 6. It stays in YAPM's own database, also after you remove a podcast.
 
 ## What plays next
 First the queue, then the list that you started from, in the order it is shown. A downloaded episode is never followed by a stream from the list, to save mobile data.
@@ -276,6 +283,8 @@ A Flask app with SQLite, server side templates, and plain JavaScript without a b
 | `flask/bin/api.py` | The API for apps |
 | `flask/bin/new_podcast_download.py` | Checking feeds, limits and downloading |
 | `flask/bin/silence.py` | Finding the pauses in downloads |
+| `flask/bin/groups.py` | Groups of podcasts |
+| `flask/bin/stats.py` | Listening stats |
 | `flask/bin/restore.py` | Finding podcasts and episodes again without a database |
 | `flask/static/js/media-player.js` | The player, on every page |
 | `flask/static/js/pages.js` | Changes pages without reloading, so audio keeps playing |

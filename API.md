@@ -19,6 +19,7 @@ Errors have a status and a reason, like `{"error": "No such episode"}`. 401 mean
 |---|---|
 | `GET /api/v1/` | Version, the name of this app, and `played_percent`: how far into an episode to mark it as played |
 | `GET /api/v1/podcasts` | `title`, `image`, `unplayed`, `oldest_first`, `support_link` |
+| `GET /api/v1/groups` | `id`, `name`, `oldest_first`, and `podcasts` with their titles. Older servers answer 404 |
 | `GET /api/v1/episodes` | Every episode, newest first: `id`, `title`, `podcast`, `date`, `length` in seconds or null, `image`, `downloaded`, `audio` |
 | `GET /api/v1/episodes/ID` | `description` as HTML, `chapters` with `title` and `startTime`, `support_link`, and `silence`, see below |
 | `GET /api/v1/progress` | `id`, `position` in seconds and `played`, only for episodes that were started or played |
@@ -26,7 +27,7 @@ Errors have a status and a reason, like `{"error": "No such episode"}`. 401 mean
 | `GET /api/v1/downloads` | Ids of the episodes that the server is downloading |
 | `GET /api/v1/settings` | The settings that apps can change, see below. Older servers answer 404 |
 
-The lists of podcasts and episodes have an `ETag`. Send it back as `If-None-Match`, and you get an empty 304 if nothing changed.
+The lists of podcasts, groups and episodes have an `ETag`. Send it back as `If-None-Match`, and you get an empty 304 if nothing changed.
 
 `image` and `audio` are on the same server. Images need the key like everything else. The `audio` link works without it, because many players can't send one, so don't share it. It supports `Range`, and goes to the podcast's own server if YAPM did not download the episode.
 
@@ -71,6 +72,22 @@ An episode that is not downloaded has to go through YAPM for this. Make up a cod
 - YAPM passes the episode on while it comes in. A part that is not there yet takes a moment
 - It goes to the podcast's own server if this does not work. Then `silence` stays `null` and `pending` is false
 - `410` means that YAPM deleted its copy, an hour after it was last used or after a restart. Load the episode again with a new code
+
+## Listening stats
+The app counts how long something really played, because YAPM can't tell from the positions. Send it now and then while it plays, and when it pauses:
+
+```
+POST /api/v1/listening    {"listening": [{"id": "k3v9x2mq", "day": "2026-12-31", "episode": 12, "seconds": 600, "speed_saved": 150, "silence_saved": 12}]}
+```
+
+- `id`: made up by the app, 8 to 80 letters, numbers, `-` or `_`. Use a new one for each episode and each day
+- `day`: where the user is
+- `seconds`: how long it played by the clock, so 10 minutes of an episode at 2x are 300
+- `speed_saved` and `silence_saved`: how much longer it would have taken without the speed, and without skipping silence. Can be left out
+
+These are totals and not additions: send the same `id` again with higher numbers. It does no harm if one arrives twice. An app can keep them while it is offline, and send up to 1000 at once.
+
+`GET /api/v1/listening?days=7` returns the sums of the last days, the `podcasts` with the most first, and `bars` for each day, or for each month if `days` is more than 31. `parts` of a bar are its podcasts, and `color` is 1 to 8 for the ones with a color of their own. `days=0` is everything.
 
 ## Settings
 These are for the server, so they count for every device:

@@ -10,6 +10,8 @@ from pathlib import Path
 from . import paths
 from .downloader import imageDownload
 from .feed import readFeed
+from .groups import initGroups, leaveGroups, oldestFirstGroups, setGroupOrder
+from .stats import initStats
 from .podcast_index import getPodDesc, getPodcastID, getPodV4V
 from .util import isWebLink
 
@@ -186,6 +188,8 @@ def initDB(db_file):
         print("DB ALREADY EXISTS")
         migrateEpisodes(db_file)
         addNewColumns(db_file)
+    initStats(db_file)
+    initGroups(db_file)
 
 # New Podcast functions #
 ## Inserts new *EPISODES* into the PODCAST table
@@ -221,14 +225,15 @@ def getEpisodeDB(db_file, episode_id):
 # Downloaded, or still on its server so it can be streamed
 PLAYABLE = "(downloaded=1 OR (COALESCE(missing_count, 0)=0 AND (episode_link LIKE 'http://%' OR episode_link LIKE 'https://%')))"
 
-## Every episode that can be played, newest first. Leaves out ones that are gone from their server.
+## Every episode that can be played, newest first, or only the ones of some podcasts. Leaves out ones that are gone from their server.
 ## Descriptions and chapters are left out because they are long
-def gatherPlayableEpisodes(db_file, limit=-1):
+def gatherPlayableEpisodes(db_file, limit=-1, podcasts=None):
+    titles = None if podcasts is None else json.dumps(podcasts)
     con = sqlite3.connect(db_file)
     con.row_factory = sqlite3.Row
     rows = con.execute("""SELECT episode_id, podcast_title, episode_title, episode_date, episode_image, episode_link, file_path, downloaded, episode_played, episode_length
-        FROM episodes WHERE """ + PLAYABLE + """
-        ORDER BY episode_date DESC, episode_id LIMIT ?""", (limit,)).fetchall()
+        FROM episodes WHERE """ + PLAYABLE + """ AND (? IS NULL OR podcast_title IN (SELECT value FROM json_each(?)))
+        ORDER BY episode_date DESC, episode_id LIMIT ?""", (titles, titles, limit)).fetchall()
     con.close()
     return [dict(row) for row in rows]
 
@@ -367,16 +372,18 @@ def gatherSupportLinks(db_file, podcast_title=None):
     return links
 
 # Order of the episode lists #
-## Podcasts that are listed and played oldest first. "" is the list of all podcasts
+## Podcasts and groups that are listed and played oldest first. "" is the list of all podcasts
 def gatherOldestFirst(db_file):
     con = sqlite3.connect(db_file)
     titles = [row[0] for row in con.execute("SELECT podcast_title FROM podcasts WHERE oldest_first=1")]
     if con.execute("SELECT oldest_first FROM settings").fetchone()[0]:
         titles.append("")
     con.close()
-    return titles
+    return titles + oldestFirstGroups(db_file)
 
 def setOldestFirst(db_file, podcast_title, oldest_first):
+    if setGroupOrder(db_file, podcast_title, oldest_first):
+        return
     if podcast_title:
         executeDB(db_file, "UPDATE podcasts SET oldest_first=? WHERE podcast_title=?", (oldest_first, podcast_title))
     else:
@@ -664,5 +671,6 @@ def removePodcastSource(db_file, remove_podcast_source):
     for i in commands:
         # what is going on here with the comma?
         executeDB(db_file, i, (remove_podcast_source,))
+    leaveGroups(db_file, remove_podcast_source)
     # New episodes can get the same ids, so the old ones can't stay in the queue
     playQueue(db_file, "remove")

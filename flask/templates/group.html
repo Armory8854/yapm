@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "tiles.html" import show, episode_row with context %}
+{% block title %}{{ group.name }} - YAPM{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>{{ group.name }}</h1>
+  <div class="buttons">
+    <a class="button" href="/groups/{{ group.id }}/edit">Edit group</a>
+    <a class="button primary" href="/podcasts?group={{ group.id }}">All episodes</a>
+  </div>
+</div>
+{% if not podcasts %}
+<p class="quiet">No podcasts in this group yet. Choose them with Edit group.</p>
+{% endif %}
+<div class="shows">
+  {% for podcast in podcasts %}
+  {{ show(podcast, unplayed) }}
+  {% endfor %}
+</div>
+{% if latest %}
+<h2>Latest episodes</h2>
+<div class="list">
+  {% for episode in latest %}
+  {{ episode_row(episode, "group:" ~ group.id) }}
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

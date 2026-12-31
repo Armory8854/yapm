@@ -514,10 +514,22 @@ dialog::backdrop {
     font-weight: 600;
 }
 
-.chip[aria-pressed=true] {
+.chip[aria-pressed=true], .chip[aria-current] {
     border-color: var(--text);
     background: var(--text);
     color: var(--ground-deep);
+}
+
+.list-filter {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 480px;
+    margin-bottom: 12px;
+}
+
+.list-filter select {
+    flex: 1;
 }
 
 #episode-search {
@@ -966,4 +978,224 @@ dialog::backdrop {
         padding-right: 16px;
         padding-left: 16px;
     }
+}
+
+/* Groups */
+.folder {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 6px;
+    width: 100%;
+    aspect-ratio: 1;
+    padding: 8px;
+    border-radius: 12px;
+    background: var(--raised);
+}
+
+.show .folder img {
+    height: 100%;
+    border-radius: 5px;
+    object-fit: cover;
+}
+
+.show:hover .folder {
+    background: var(--line);
+}
+
+.group-form {
+    max-width: 480px;
+    margin-bottom: 20px;
+}
+
+.group-form fieldset {
+    margin: 20px 0;
+    padding: 0;
+    border: 0;
+}
+
+.group-form legend {
+    margin-bottom: 8px;
+    padding: 0;
+    font-weight: 600;
+}
+
+.choice {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 60px;
+    border-bottom: 1px solid var(--line);
+    cursor: pointer;
+}
+
+.choice img {
+    width: 44px;
+    height: 44px;
+    border-radius: 6px;
+}
+
+/* Listening stats */
+a.chip {
+    display: inline-flex;
+    align-items: center;
+    color: inherit;
+    text-decoration: none;
+}
+
+.numbers {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    margin: 0 0 28px;
+}
+
+.numbers div {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: var(--panel);
+}
+
+.numbers dt {
+    color: var(--text-quiet);
+    font-size: 14px;
+}
+
+.numbers dd {
+    margin: 4px 0 0;
+    color: var(--text-bright);
+    font-size: 24px;
+    font-weight: 700;
+}
+
+.bars, .shares {
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+}
+
+.bars {
+    position: relative;
+    display: flex;
+    gap: 8px;
+    height: 180px;
+}
+
+.bars.many {
+    gap: 2px;
+}
+
+.bars li {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: flex-end;
+    max-width: 72px;
+    text-align: center;
+}
+
+.bar {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow: hidden;
+    border-radius: 4px 4px 0 0;
+}
+
+.bar span {
+    flex: 1 1 0;
+}
+
+/* Checked for people who see fewer colors. Neighbors in this order are the easiest to tell apart, so keep it */
+.color-0 { background: var(--border); }
+.color-1 { background: #e76624; }
+.color-2 { background: #00a888; }
+.color-3 { background: #d28e05; }
+.color-4 { background: #338ced; }
+.color-5 { background: #e24d8b; }
+.color-6 { background: #0aac23; }
+.color-7 { background: #9887ef; }
+.color-8 { background: #eb6263; }
+
+.dot {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-right: 8px;
+    border-radius: 50%;
+}
+
+/* What a bar is made of, when it is pressed or pointed at */
+.bar-details {
+    position: absolute;
+    z-index: 1;
+    top: calc(100% + 6px);
+    left: 0;
+    display: none;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 100%;
+    padding: 12px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--raised);
+    text-align: left;
+    pointer-events: none;
+}
+
+.bars li:hover .bar-details, .bars li:focus .bar-details {
+    display: flex;
+}
+
+/* Only one at a time */
+.bars:hover li:focus:not(:hover) .bar-details {
+    display: none;
+}
+
+.bars li:hover, .bars li:focus {
+    background: var(--panel);
+}
+
+.bar-name {
+    flex: none;
+    height: 24px;
+    border-top: 1px solid var(--line);
+    color: var(--text-quiet);
+    font-size: 13px;
+    line-height: 24px;
+}
+
+/* A month has no room for every number */
+.many li:not(:nth-last-child(5n + 1)) .bar-name {
+    color: transparent;
+}
+
+.many .bar-name {
+    overflow: visible;
+    white-space: nowrap;
+}
+
+.shares li {
+    margin-bottom: 14px;
+}
+
+.share-title {
+    font-weight: 600;
+}
+
+.share {
+    display: block;
+    height: 8px;
+    margin-top: 6px;
+    border-radius: 4px;
+    background: var(--raised);
+}
+
+.share span {
+    display: block;
+    height: 100%;
+    border-radius: 4px;
 }

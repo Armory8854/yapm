@@ -13,6 +13,8 @@ from .db import SETTING_LIMITS, changeSettings, countUnplayed, currentTimeDB, ep
 from .episode_extras import fetchChaptersOnce
 from .new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload
 from .silence import canScan
+from .groups import gatherGroups
+from .stats import gatherStats, listeningProblem, saveListening
 from .streams import askForSilence, sendStream
 from .util import isWebLink
 
@@ -76,6 +78,11 @@ def createApi(db_file):
             "oldest_first": title in oldest_first,
             "support_link": support[url]["used"],
         } for title, image, url in zip(titles, images, urls)])
+
+    # Folders of podcasts, by name
+    @api.route("/groups")
+    def groups():
+        return unlessSame(gatherGroups(db_file))
 
     # Every episode that can be played, newest first
     @api.route("/episodes")
@@ -152,6 +159,23 @@ def createApi(db_file):
                 episodesPlayedDB(db_file, [episode_id], update["played"])
             results.append({"id": episode_id, "found": True, "taken": taken})
         return jsonify(episodes=results)
+
+    # What was listened to, which the app counts itself
+    @api.route("/listening")
+    def listening():
+        days = request.args.get("days", 7, int)
+        if not 0 <= days <= 3650:
+            abort(400, "days has to be 0 to 3650")
+        return jsonify(gatherStats(db_file, days))
+
+    @api.route("/listening", methods=["POST"])
+    def save_listening():
+        rows = readBody().get("listening")
+        problem = listeningProblem(rows)
+        if problem:
+            abort(400, problem)
+        saveListening(db_file, rows)
+        return jsonify(saved=len(rows))
 
     # Sent when the user presses play. Another device that plays this episode stops at its next save
     @api.route("/episodes/<int:episode_id>/play", methods=["POST"])

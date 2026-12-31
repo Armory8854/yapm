@@ -1,0 +1,20 @@
+{# A podcast as a tile, on the home page and in a group #}
+{% macro show(podcast, unplayed) %}
+<a class="show" href="/podcasts?podcast={{ podcast.title|urlencode }}">
+  <img src="/{{ podcast.image|urlencode }}" alt="">
+  <span class="show-title">{{ podcast.title }}</span>
+  <span class="show-count">{{ unplayed.get(podcast.title, 0) }} unplayed</span>
+</a>
+{% endmacro %}
+
+{# Plays when it is pressed, and then goes on with the list: empty for all podcasts, or a group #}
+{% macro episode_row(episode, list="") %}
+<a class="row" data-episode="{{ episode.episode_id }}" data-list="{{ list }}" href="/podcasts?episode={{ episode.episode_id }}">
+  <img src="/{{ episode.episode_image|urlencode }}" alt="">
+  <span class="row-text">
+    <span class="row-title">{{ episode.episode_title }}</span>
+    <span class="row-meta">{{ episode.podcast_title }} · {{ episode.episode_date|episode_date }}{% if episode.episode_length %} · {{ [(episode.episode_length / 60)|round|int, 1]|max }} min{% endif %}{% if not episode.downloaded %} · Stream{% endif %}</span>
+  </span>
+  <span class="row-tag">{% if episode.episode_played %}Played{% endif %}</span>
+</a>
+{% endmacro %}

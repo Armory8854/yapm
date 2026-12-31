@@ -2,11 +2,21 @@
 {% block title %}Episodes - YAPM{% endblock %}
 {% block content %}
 <h1>Episodes</h1>
-<div class="chips" id="podcast-filters">
-  <button class="chip" data-podcast="">All</button>
-  {% for podcast in podcasts %}<button class="chip" data-podcast="{{ podcast.title }}" data-support="{{ podcast.used }}">{{ podcast.title }}</button>
-  {% endfor %}
-</div>
+<label class="list-filter">Show
+  <select id="list-filter">
+    <option value="">All podcasts</option>
+    {% if groups %}
+    <optgroup label="Groups">
+      {% for group in groups %}<option value="group:{{ group.id }}">{{ group.name }}</option>
+      {% endfor %}
+    </optgroup>
+    {% endif %}
+    <optgroup label="Podcasts">
+      {% for podcast in podcasts %}<option value="{{ podcast.title }}" data-support="{{ podcast.used }}">{{ podcast.title }}</option>
+      {% endfor %}
+    </optgroup>
+  </select>
+</label>
 <p id="support-shown" hidden><a class="button primary" target="_blank" rel="noopener noreferrer">Support this podcast</a></p>
 <input type="search" id="episode-search" placeholder="Search episodes" aria-label="Search episodes" autocomplete="off" enterkeyhint="search">
 <label class="check"><input type="checkbox" id="hide-played">Hide played</label>

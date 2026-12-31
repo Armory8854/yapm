@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Listening stats - YAPM{% endblock %}
+{% block content %}
+<h1>Listening stats</h1>
+<div class="chips" role="group" aria-label="Period">
+  {% for value, label in [(7, "7 days"), (30, "30 days"), (365, "12 months"), (0, "Everything")] %}
+  <a class="chip" href="/stats?days={{ value }}"{% if value == days %} aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</div>
+{% if not stats.since %}
+<p class="quiet">Nothing here yet. YAPM counts from now on, so play something and come back.</p>
+{% else %}
+<dl class="numbers">
+  <div><dt>Listened</dt><dd>{{ length_text(stats.seconds) }}</dd></div>
+  <div><dt>Episodes</dt><dd>{{ stats.episodes }}</dd></div>
+  <div><dt>Saved by speed</dt><dd>{{ length_text(stats.speed_saved) }}</dd></div>
+  <div><dt>Saved by skipping silence</dt><dd>{{ length_text(stats.silence_saved) }}</dd></div>
+</dl>
+{% set most = [stats.bars|map(attribute="seconds")|max, 1]|max %}
+<h2>{{ "Each day" if stats.bars[0].kind == "day" else "Each month" }}</h2>
+<ol class="bars{% if stats.bars|length > 12 %} many{% endif %}">
+  {% for bar in stats.bars %}
+  {% set name = bar.start|bar_date(bar.kind) %}
+  <li{% if bar.seconds %} tabindex="0"{% endif %}>
+    <span class="bar" style="height: {{ (bar.seconds / most * 100)|round(1) }}%" aria-hidden="true">
+      {% for part in bar.parts|reverse %}
+      <span class="color-{{ part.color }}" style="flex-grow: {{ part.seconds|round(1) }}"></span>
+      {% endfor %}
+    </span>
+    <span class="bar-name" aria-hidden="true">{{ bar.start|bar_date(bar.kind, short=True, weekday=days == 7) }}</span>
+    <span class="bar-details">
+      <strong>{{ name }}: {{ length_text(bar.seconds) }}</strong>
+      {% for part in bar.parts|sort(attribute="seconds", reverse=True) %}
+      <span><i class="dot color-{{ part.color }}"></i>{{ part.title }} <span class="quiet">{{ length_text(part.seconds) }}</span></span>
+      {% endfor %}
+    </span>
+  </li>
+  {% endfor %}
+</ol>
+{% set longest = stats.bars|sort(attribute="seconds")|last %}
+{% if longest.seconds %}
+<p class="quiet">The most was {{ length_text(longest.seconds) }}, {{ "on" if longest.kind == "day" else "in" }} {{ longest.start|bar_date(longest.kind) }}.</p>
+{% endif %}
+{% if stats.podcasts %}
+<h2>Podcasts</h2>
+<ol class="shares">
+  {% for podcast in stats.podcasts %}
+  <li>
+    {% set percent = podcast.seconds / stats.seconds * 100 %}
+    <i class="dot color-{{ podcast.color }}"></i><span class="share-title">{{ podcast.title }}</span> <span class="quiet">{{ length_text(podcast.seconds) }} · {{ "under 1" if percent < 1 else percent|round|int }}%</span>
+    <span class="share" aria-hidden="true"><span class="color-{{ podcast.color }}" style="width: {{ (podcast.seconds / stats.podcasts[0].seconds * 100)|round(1) }}%"></span></span>
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}
+<p class="quiet">Counted since {{ stats.since|episode_date }}. Only the time that something really played.</p>
+{% endif %}
+{% endblock %}
