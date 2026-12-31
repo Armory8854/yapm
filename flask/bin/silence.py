@@ -1,4 +1,4 @@
-# Finds the pauses in downloaded episodes, so the players can hurry through them. Needs ffmpeg, which is not a part of YAPM
+# Finds the pauses in episodes, so the players can hurry through them. Needs ffmpeg, which is not a part of YAPM
 import glob
 import json
 import os
@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 from . import paths
-from .db import getEpisodeDB, getSilence, markSilenceUsed, needsScan, saveSilence, usesSilence
+from .db import getEpisodeDB, needsScan, saveSilence, usesSilence
 
 # Quieter than this, for at least this many seconds. Music and room noise are usually louder
 QUIET = "-35dB"
@@ -56,19 +56,19 @@ def jumpTable(file_path):
         else:
             f.seek(0)
         start = f.read(4096)
-    return next((name for name in ("Xing", "VBRI", "Info") if name.encode() in start), None) if file_path.lower().endswith(".mp3") else None
+    return next((name for name in ("Xing", "VBRI", "Info") if name.encode() in start), None)
 
 ## Returns the length of the file and its pauses, as [start, end] in seconds.
 ## Players compare the length, because the same episode can have other ads in it when it is downloaded again
-def findPauses(file_path):
-    table = jumpTable(file_path)
+def findPauses(file_path, extension, open_files=()):
+    table = jumpTable(file_path) if extension == ".mp3" else None
     if table in ("Xing", "VBRI"):
         return NOTHING
     command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-progress", "pipe:1", "-threads", "1", "-i", "file:" + os.path.abspath(file_path),
         "-map", "0:a:0", "-af", f"silencedetect=noise={QUIET}:d={SHORTEST}", "-f", "null", "-"]
     if shutil.which("nice"):
         command = ["nice", "-n", "19"] + command
-    result = subprocess.run(command, capture_output=True, text=True, errors="replace", env=cleanEnvironment(), timeout=3600)
+    result = subprocess.run(command, capture_output=True, text=True, errors="replace", pass_fds=open_files, env=cleanEnvironment(), timeout=3600)
     lengths = re.findall(r"^out_time_us=(\d+)", result.stdout, re.MULTILINE)
     if result.returncode or not lengths:
         raise ValueError(result.stderr.strip()[-300:] or "ffmpeg did not work")
@@ -109,20 +109,35 @@ def coolDown():
         time.sleep(10)
     return True
 
-def scan(db_file, episode_id):
-    # It can be deleted or done by now
-    if not needsScan(db_file, episode_id):
-        return
+## If nobody looked for pauses in it yet. what is the id of a download, or a stream from streams.py
+def isNew(db_file, what):
+    return needsScan(db_file, what) if isinstance(what, int) else what.silence is None and not what.closed
+
+def scanDownloaded(db_file, episode_id):
     episode = getEpisodeDB(db_file, episode_id)
-    name = f"{episode['podcast_title']} - {episode['episode_title']}"
-    found = NOTHING
+    file_path = episode["file_path"]
+    found = tryPauses(f"{episode['podcast_title']} - {episode['episode_title']}", paths.onDisk(file_path), os.path.splitext(file_path)[1].lower())
+    saveSilence(db_file, episode_id, file_path, json.dumps(found, separators=(",", ":")))
+
+def scanStream(stream):
+    # Its file has no name, only a number. This one stays, even if the stream is deleted in the meantime
+    number = stream.copy()
+    if number is None:
+        return
     try:
-        found = findPauses(paths.onDisk(episode["file_path"]))
+        stream.silence = tryPauses(f"the stream of episode {stream.episode_id}", f"/dev/fd/{number}", stream.extension, (number,))
+    finally:
+        os.close(number)
+
+## Also returns something if it went wrong, or every play would try it again
+def tryPauses(name, *file):
+    try:
+        found = findPauses(*file)
         print(f"Found {len(found['pauses'])} pauses in {name}")
+        return found
     except Exception as e:
         print(f"Could not look for pauses in {name}: {e!r}")
-    # Also saved if it went wrong, or every play would try it again
-    saveSilence(db_file, episode_id, episode["file_path"], json.dumps(found, separators=(",", ":")))
+        return NOTHING
 
 ## Runs until nothing is waiting, one episode at a time because each keeps a processor busy
 def scanWaiting(db_file):
@@ -137,22 +152,24 @@ def scanWaiting(db_file):
             if not waiting:
                 scanning = False
                 return
-            episode_id = waiting.pop()
+            what = waiting.pop()
         try:
-            scan(db_file, episode_id)
+            # It can be deleted or done by now
+            if isNew(db_file, what):
+                scanDownloaded(db_file, what) if isinstance(what, int) else scanStream(what)
         except Exception:
             traceback.print_exc()
 
 ## For one episode. Never for all of them at once, because that would keep a small computer hot for hours
-def scanSoon(db_file, episode_id):
+def scanSoon(db_file, what):
     global scanning
-    if not canScan() or not needsScan(db_file, episode_id):
+    if not canScan() or not isNew(db_file, what):
         return
     with waiting_lock:
         # The last one goes first, because someone may be listening to it
-        if episode_id in waiting:
-            waiting.remove(episode_id)
-        waiting.append(episode_id)
+        if what in waiting:
+            waiting.remove(what)
+        waiting.append(what)
         if scanning:
             return
         scanning = True
@@ -162,11 +179,3 @@ def scanSoon(db_file, episode_id):
 def scanDownload(db_file, episode_id):
     if usesSilence(db_file):
         scanSoon(db_file, episode_id)
-
-## A player with skipping silence on asks this when it plays an episode, and again later if it is pending
-def askForSilence(db_file, episode_id):
-    markSilenceUsed(db_file)
-    scanSoon(db_file, episode_id)
-    # Pending first, or it could finish in between and look like there is nothing to wait for
-    pending = canScan() and needsScan(db_file, episode_id)
-    return {"silence": getSilence(db_file, episode_id), "pending": pending}

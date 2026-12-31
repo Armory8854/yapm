@@ -233,9 +233,10 @@ The queue and played marks are shared. The playback speed, skipping silence and 
 ## Skipping silence
 **Skip silence** is next to the speed in the player, and each browser and phone has its own. The player jumps over every pause longer than half a second, and leaves about a third of a second of it.
 
-YAPM finds the pauses with `ffmpeg` the first time you play a download this way. On a Raspberry Pi 4 that takes about 15 to 20 seconds for each hour of audio, and the episode plays normally until then. If anyone used it in the last 30 days, new downloads are looked at right away. It is one episode at a time at the lowest priority, and waits while the processor is at 76°C or more.
+YAPM finds the pauses with `ffmpeg` the first time you play an episode this way. On a Raspberry Pi 4 that takes about 15 to 20 seconds for each hour of audio, and the episode plays normally until then. If anyone used it in the last 30 days, new downloads are looked at right away. It is one episode at a time at the lowest priority, and waits while the processor is at 76°C or more.
 
-- It works in downloaded episodes, not in streams.
+- Streams then go through YAPM instead of straight from the podcast's server, so away from home they use your home's upload. YAPM keeps a temporary copy in `/tmp` until nobody has used it for an hour, 500 MB at most for all of them. It is also gone when YAPM stops.
+- If a stream can't go through YAPM, for example because there is no room, it plays normally from the podcast's server.
 - MP3s with a changing bitrate (VBR) play normally, because players can't jump to an exact place in them. The Android app also leaves out other MP3s that have a seek table.
 - How much it saves depends on the podcast. Edited ones often have hardly any pauses left.
 

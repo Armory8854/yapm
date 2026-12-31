@@ -12,7 +12,8 @@ from . import paths
 from .db import SETTING_LIMITS, changeSettings, countUnplayed, currentTimeDB, episodesPlayedDB, gatherDownloadLimits, gatherOldestFirst, gatherPlayableEpisodes, gatherPodcastSources, gatherProgress, gatherSettings, gatherSupportLinks, getChaptersDB, getDescriptionDB, getEpisodeDB, getSilence, playQueue, setDownloadLimit, takeOverDB
 from .episode_extras import fetchChaptersOnce
 from .new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload
-from .silence import askForSilence, canScan
+from .silence import canScan
+from .streams import askForSilence, sendStream
 from .util import isWebLink
 
 ## A phone's player often can't send a key along, so it is in the link instead.
@@ -110,6 +111,10 @@ def createApi(db_file):
             return send_file(os.path.abspath(paths.onDisk(episode["file_path"])), conditional=True)
         if not isWebLink(episode["episode_link"]):
             abort(404, "This episode has no audio")
+        # Made up by apps that skip silence. See streams.py
+        code = request.args.get("skip")
+        if code:
+            return sendStream(db_file, episode_id, code)
         return redirect(episode["episode_link"])
 
     # Only the episodes that were started or played
@@ -159,7 +164,8 @@ def createApi(db_file):
     @api.route("/episodes/<int:episode_id>/silence", methods=["POST"])
     def silence(episode_id):
         findEpisode(episode_id)
-        return jsonify(askForSilence(db_file, episode_id))
+        code = (request.get_json(silent=True) or {}).get("stream", "")
+        return jsonify(askForSilence(db_file, episode_id, str(code)))
 
     @api.route("/queue")
     def queue():

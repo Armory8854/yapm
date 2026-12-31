@@ -50,6 +50,10 @@ let skipSilence = false;    // chosen in this browser
 let silence = null;         // the pauses that the server found, and the length of its file
 let canAsk = true;          // the server has not said that there is nothing to wait for
 let asking = false;
+let onServer = false;       // it plays from the server, not from the podcast's own
+let streamCode = '';        // made up for each time that an episode is streamed through the server
+let loadedAgain = 0;
+let heard = 0;              // the last place that really played. Firefox jumps to the end when a stream breaks off
 let pauseTimer = null;
 let jumping = false;        // over a pause, which the user did not ask for
 let ready = false;          // the episode is loaded and at its saved position
@@ -136,9 +140,8 @@ function save(id, changes) {
 
 const sendAllUnsaved = () => Promise.all(Object.keys(unsaved).map(sendUnsaved));
 
-function savePosition() {
-  // A finished episode starts from the beginning if it is ever played again
-  const seconds = audio.ended ? 0 : audio.currentTime;
+// A finished episode starts from the beginning if it is ever played again
+function savePosition(seconds = audio.ended ? 0 : audio.currentTime) {
   // Before ready, the position is still 0 and would overwrite the real one
   if (!ready) return;
   if (holding) picked = false;
@@ -658,6 +661,19 @@ function metadataLoaded() {
   });
 }
 
+const needsServer = (episode) => skipSilence && !episode.downloaded;
+
+// The file is only kept for an hour, and the connection can break off. Not again and again if that does not help
+function loadAgain() {
+  if (!streamCode || !playWhenReady || Date.now() - loadedAgain < 60000) return false;
+  loadedAgain = Date.now();
+  savePosition(heard);
+  // That was the right place, so it is not saved again
+  ready = false;
+  loadEpisode(current, true, beforeQueue);
+  return true;
+}
+
 async function loadEpisode(episode, autoplay, before = null) {
   savePosition();
   const prepared = upcoming?.id === episode.id ? upcoming.details : null;
@@ -680,7 +696,11 @@ async function loadEpisode(episode, autoplay, before = null) {
 
   // Load before waiting for anything, while the browser still counts this as a click
   const loaded = metadataLoaded();
-  audio.src = episode.url;
+  // Through the server if silence is skipped, so it can look for the pauses. It sends the browser on to the podcast's
+  // own server if that does not work. Without playing it is not worth fetching, so play() does it then
+  streamCode = needsServer(episode) && autoplay ? `${DEVICE}-${Date.now()}` : '';
+  onServer = episode.downloaded || Boolean(streamCode);
+  audio.src = streamCode ? `/stream/${episode.id}/${streamCode}` : episode.url;
   audio.load();
   if (prepared && autoplay) {
     // Starts at the saved position as soon as there is sound, without ever counting as paused
@@ -704,6 +724,7 @@ async function loadEpisode(episode, autoplay, before = null) {
     // It may already be playing from there
     if (!prepared || !autoplay || start !== position) audio.currentTime = start;
     ready = true;
+    heard = audio.currentTime;
     usePauses(details.silence || null);
     askForPauses();
     showChapters();
@@ -722,6 +743,7 @@ async function loadEpisode(episode, autoplay, before = null) {
         return;
       }
     }
+    if (loadAgain()) return;
     playWhenReady = false;
     byId('chapter-name').textContent = episode.downloaded ? 'Could not load this episode' : 'Could not stream this episode';
   }
@@ -730,7 +752,7 @@ async function loadEpisode(episode, autoplay, before = null) {
 function play() {
   playWhenReady = true;
   // A stream can break off when the connection drops. This picks it up from the saved position
-  if (audio.error && current) {
+  if (current && (audio.error || (needsServer(current) && !onServer))) {
     loadEpisode(current, true, beforeQueue);
     return;
   }
@@ -759,7 +781,7 @@ function seekTo(seconds) {
   if (!ready) return;
   picked = true;
   jumping = false;
-  audio.currentTime = Math.min(Math.max(seconds, 0), audio.duration);
+  heard = audio.currentTime = Math.min(Math.max(seconds, 0), audio.duration);
   if (audio.paused) pressed();
 }
 
@@ -816,13 +838,15 @@ function finishEpisode() {
 // Many episodes end with credits or ads that people skip. Marks only once, so that
 // marking it as unplayed again during those still works
 function checkPlayed() {
-  if (!ready || audio.paused) return;
+  if (!ready || audio.paused || audio.ended) return;
   const past = audio.currentTime >= audio.duration * playedPercent / 100;
   if (past && !pastMark && !current.played) finishEpisode();
   pastMark = past;
 }
 
 function episodeEnded() {
+  // If the pauses are known, the server had all of it, so this is the real end
+  if (!silence && heard < audio.duration - 10 && loadAgain()) return;
   savePosition();
   playWhenReady = false;
   finishEpisode();
@@ -1239,13 +1263,13 @@ function usePauses(found) {
   silence = found;
   jumping = false;
   // Another length means other ads, so the pauses would be in the wrong places
-  const fits = silence && current?.downloaded && Math.abs(silence.length - audio.duration) < 5;
+  const fits = silence && onServer && Math.abs(silence.length - audio.duration) < 5;
   pauses = skipSilence && fits ? silence.pauses : [];
   let note = '';
   if (skipSilence && current && ready) {
-    if (!current.downloaded) note = 'Not in streams';
-    else if (silence && !fits) note = 'Not in this file';
-    else if (!silence && canAsk) note = 'Looking for pauses';
+    if (silence && !fits) note = 'Not in this file';
+    else if (!silence && canAsk && onServer) note = 'Looking for pauses';
+    else if (!silence && streamCode) note = 'Not in this stream';
   }
   byId('silence-note').textContent = note;
   checkPauses();
@@ -1253,11 +1277,11 @@ function usePauses(found) {
 
 // The server looks for the pauses when this is asked for the first time, which takes a minute or so
 async function askForPauses() {
-  if (!skipSilence || silence || !canAsk || asking || !ready || audio.paused || !current.downloaded) return;
+  if (!skipSilence || silence || !canAsk || asking || !ready || audio.paused || !onServer) return;
   const { id } = current;
   asking = true;
   try {
-    const response = await post('/episode-silence', { episode_id: id });
+    const response = await post('/episode-silence', { episode_id: id, stream: streamCode });
     const answer = await response.json();
     if (ready && current.id === id) {
       canAsk = answer.pending;
@@ -1279,7 +1303,9 @@ function connectSilence() {
     skipSilence = box.checked;
     localStorage.setItem(SKIP_SILENCE_KEY, skipSilence ? '1' : '0');
     usePauses(silence);
-    askForPauses();
+    // A stream from the podcast's own server has to go through this one first
+    if (current && needsServer(current) && !onServer && !audio.paused) loadEpisode(current, true, beforeQueue);
+    else askForPauses();
   });
   audio.addEventListener('playing', askForPauses);
   setInterval(askForPauses, ASK_INTERVAL);
@@ -1348,6 +1374,7 @@ function connectSleep() {
 
 function connectAudio() {
   audio.addEventListener('timeupdate', () => {
+    if (ready && !audio.ended) heard = audio.currentTime;
     showProgress();
     prepareNext();
     checkPlayed();
@@ -1378,7 +1405,7 @@ function connectAudio() {
   audio.addEventListener('ended', episodeEnded);
   // Errors while loading are handled there
   audio.addEventListener('error', () => {
-    if (!ready) return;
+    if (!ready || loadAgain()) return;
     pause();
     byId('chapter-name').textContent = 'Connection lost. Press play to go on';
   });

@@ -14,7 +14,8 @@ from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewF
 from bin.new_podcast_source import newPodcastSource
 from bin.episode_extras import fetchChaptersOnce
 from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue, withinLimits, getSilence
-from bin.silence import askForSilence, canScan
+from bin.silence import canScan
+from bin.streams import askForSilence, sendStream
 from bin.util import isWebLink
 from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import NoKey, searchForPodcasts
@@ -175,6 +176,14 @@ def create_app():
             return jsonify(error="No such episode"), 404
         return send_file(file_path, conditional=True)
 
+    # An episode that is not downloaded, for browsers that skip silence. The browser makes up the code
+    @app.route("/stream/<int:episode_id>/<code>")
+    def stream(episode_id, code):
+        episode = getEpisodeDB(db_file, episode_id)
+        if not episode or not isWebLink(episode["episode_link"]):
+            return jsonify(error="No such episode"), 404
+        return sendStream(db_file, episode_id, code)
+
     # Which lists are shown and played oldest first
     @app.route("/oldest-first", methods=["GET", "POST"])
     def oldest_first(name=None):
@@ -311,7 +320,7 @@ def create_app():
     # Sent while an episode plays, if this browser skips silence. Looks for the pauses if nobody did yet
     @app.route("/episode-silence", methods=['POST'])
     def episode_silence(name=None):
-        return jsonify(askForSilence(db_file, request.json.get('episode_id')))
+        return jsonify(askForSilence(db_file, request.json.get('episode_id'), str(request.json.get('stream') or '')))
 
     # I need to combine new & remove source to use a method variable
     # That said method should be "add" or "remove", with the method changing logic
