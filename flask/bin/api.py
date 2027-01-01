@@ -13,7 +13,7 @@ from .db import SETTING_LIMITS, changeSettings, countUnplayed, currentTimeDB, ep
 from .episode_extras import fetchChaptersOnce
 from .new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload
 from .silence import canScan
-from .groups import gatherGroups
+from .groups import deleteGroup, findGroup, gatherGroups, saveGroup
 from .stats import gatherStats, listeningProblem, saveListening
 from .streams import askForSilence, sendStream
 from .util import isWebLink
@@ -63,7 +63,7 @@ def createApi(db_file):
 
     @api.route("/")
     def status():
-        return jsonify(name="YAPM", version=1, device=g.device["name"], played_percent=gatherSettings(db_file)["played_percent"], can_skip_silence=canScan())
+        return jsonify(name="YAPM", version=1, device=g.device["name"], played_percent=gatherSettings(db_file)["played_percent"], can_skip_silence=canScan(), can_edit_groups=True)
 
     @api.route("/podcasts")
     def podcasts():
@@ -83,6 +83,30 @@ def createApi(db_file):
     @api.route("/groups")
     def groups():
         return unlessSame(gatherGroups(db_file))
+
+    # Makes one, or changes what is sent of an existing one
+    @api.route("/groups", methods=["POST"])
+    @api.route("/groups/<int:group_id>", methods=["POST"])
+    def save_group(group_id=None):
+        body = readBody()
+        old = {"name": "", "podcasts": []}
+        if group_id is not None:
+            old = findGroup(db_file, group_id) or abort(404, "That group no longer exists.")
+        name, titles = body.get("name", old["name"]), body.get("podcasts", old["podcasts"])
+        if not isinstance(name, str):
+            abort(400, "name has to be text")
+        if not isinstance(titles, list) or not all(isinstance(title, str) for title in titles):
+            abort(400, "podcasts has to be a list of titles")
+        saved, problem = saveGroup(db_file, name, titles, group_id)
+        if problem:
+            abort(400, problem)
+        return jsonify(id=saved, groups=gatherGroups(db_file))
+
+    @api.route("/groups/<int:group_id>", methods=["DELETE"])
+    def delete_group(group_id):
+        if findGroup(db_file, group_id):
+            deleteGroup(db_file, group_id)
+        return jsonify(groups=gatherGroups(db_file))
 
     # Every episode that can be played, newest first
     @api.route("/episodes")
