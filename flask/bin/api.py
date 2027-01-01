@@ -9,11 +9,11 @@ from urllib.parse import quote
 import nh3
 from flask import Blueprint, abort, current_app, g, jsonify, redirect, request, send_file
 from . import paths
-from .db import SETTING_LIMITS, changeSettings, countUnplayed, currentTimeDB, episodesPlayedDB, gatherDownloadLimits, gatherOldestFirst, gatherPlayableEpisodes, gatherPodcastSources, gatherProgress, gatherSettings, gatherSupportLinks, getChaptersDB, getDescriptionDB, getEpisodeDB, getSilence, playQueue, setDownloadLimit, takeOverDB
+from .db import SETTING_LIMITS, changeSettings, countUnplayed, currentTimeDB, episodesPlayedDB, gatherDownloadLimits, gatherOldestFirst, gatherPlayableEpisodes, gatherPodcastSources, gatherProgress, gatherSettings, gatherSupportLinks, getChaptersDB, getDescriptionDB, getEpisodeDB, getSilence, playQueue, setDownloadLimit, setOldestFirst, takeOverDB
 from .episode_extras import fetchChaptersOnce
 from .new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload
 from .silence import canScan
-from .groups import deleteGroup, findGroup, gatherGroups, saveGroup
+from .groups import PREFIX, deleteGroup, findGroup, gatherGroups, saveGroup
 from .stats import gatherStats, listeningProblem, saveListening
 from .streams import askForSilence, sendStream
 from .util import isWebLink
@@ -63,7 +63,7 @@ def createApi(db_file):
 
     @api.route("/")
     def status():
-        return jsonify(name="YAPM", version=1, device=g.device["name"], played_percent=gatherSettings(db_file)["played_percent"], can_skip_silence=canScan(), can_edit_groups=True)
+        return jsonify(name="YAPM", version=1, device=g.device["name"], played_percent=gatherSettings(db_file)["played_percent"], can_skip_silence=canScan(), can_edit_groups=True, oldest_first=gatherOldestFirst(db_file))
 
     @api.route("/podcasts")
     def podcasts():
@@ -107,6 +107,18 @@ def createApi(db_file):
         if findGroup(db_file, group_id):
             deleteGroup(db_file, group_id)
         return jsonify(groups=gatherGroups(db_file))
+
+    # The list is the title of a podcast, group:ID, or empty for all podcasts
+    @api.route("/order", methods=["POST"])
+    def change_order():
+        body = readBody()
+        name, oldest_first = body.get("list"), body.get("oldest_first")
+        if not isinstance(name, str) or not isinstance(oldest_first, bool):
+            abort(400, "list has to be text, and oldest_first true or false")
+        if name and name not in gatherPodcastSources(db_file)[0] and name not in [f"{PREFIX}{group['id']}" for group in gatherGroups(db_file)]:
+            abort(404, "No such list")
+        setOldestFirst(db_file, name, int(oldest_first))
+        return jsonify(oldest_first=gatherOldestFirst(db_file))
 
     # Every episode that can be played, newest first
     @api.route("/episodes")
