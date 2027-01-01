@@ -6,7 +6,8 @@ from datetime import date
 from urllib.parse import quote
 import nh3
 import schedule
-from flask import Flask, render_template, request, url_for, flash, redirect, send_file, send_from_directory, jsonify
+from flask import Flask, Response, render_template, request, url_for, flash, redirect, send_file, send_from_directory, jsonify
+from werkzeug.exceptions import NotFound
 from bin import paths
 from bin.api import createApi
 from bin.auth import initAuth
@@ -23,6 +24,10 @@ from bin.parser import indexMetaGathering, exportToOPML, initOPML, importOPML
 from bin.podcast_index import NoKey, searchForPodcasts
 from bin.restore import syncOPML, restoreFromDisk
 
+# YAPM's shield, for podcasts without a cover
+NO_COVER = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30"><path fill="#3c3836" d="M0 0h30v30H0z"/>
+<g transform="translate(7.5 7.5) scale(.5)"><path fill="#928374" d="M3 4h24v13c0 5-6 8-12 11C9 25 3 22 3 17z"/><path fill="#3c3836" d="M12 9v11l9-5.5z"/></g></svg>'''
+
 def create_app():
     app = Flask(__name__, static_url_path='/static', static_folder = 'static')
 
@@ -34,7 +39,13 @@ def create_app():
     def staticFile(filename):
         for name, folder in (("podcasts/", paths.PODCASTS), ("image/", paths.IMAGES)):
             if filename.startswith(name):
-                return send_from_directory(os.path.abspath(folder), filename[len(name):])
+                try:
+                    return send_from_directory(os.path.abspath(folder), filename[len(name):])
+                except NotFound:
+                    if name != "image/":
+                        raise
+                    # Not a 404, because Firefox would not show it. Never kept, as the real cover can still come
+                    return Response(NO_COVER, headers={"Cache-Control": "no-store"}, mimetype="image/svg+xml")
         return app.send_static_file(filename)
     app.view_functions["static"] = staticFile
 

@@ -41,11 +41,10 @@ def urlPagination(url, max_downloads, page_number=1):
     max_downloads = maxDownloadsCheck(feed_len, max_downloads)
     page_size = max_downloads
     podcast_title = d['feed']['title']
-    podcast_image = d.feed.image['href']
     start_index = (page_number - 1) * page_size
     end_index = start_index + page_size
     entries = d.entries[start_index:end_index]
-    return entries, podcast_title, podcast_image
+    return entries, podcast_title
 
 ## Prefer an audio enclosure, then any enclosure, then whatever link there is
 def getEpisodeLink(entry):
