@@ -17,7 +17,7 @@ Errors have a status and a reason, like `{"error": "No such episode"}`. 401 mean
 ## Reading
 | Address | What you get |
 |---|---|
-| `GET /api/v1/` | Version, the name of this app, and `played_percent`: how far into an episode to mark it as played. `can_edit_groups` is true if apps can make and change groups |
+| `GET /api/v1/` | Version, the name of this app, and `played_percent`: how far into an episode to mark it as played. `can_edit_groups` is true if apps can make and change groups. `oldest_first` has the lists that are shown and played oldest first: titles of podcasts, `group:ID`, or an empty text for the list of all podcasts. Older servers leave it out, and then apps can't change it |
 | `GET /api/v1/podcasts` | `title`, `image`, `unplayed`, `oldest_first`, `support_link` |
 | `GET /api/v1/groups` | `id`, `name`, `oldest_first`, and `podcasts` with their titles. Older servers answer 404 |
 | `GET /api/v1/episodes` | Every episode, newest first: `id`, `title`, `podcast`, `date`, `length` in seconds or null, `image`, `downloaded`, `audio` |
@@ -55,6 +55,7 @@ Each episode in the list can have:
 | `POST /api/v1/groups` | `{"name": "News", "podcasts": ["Title"]}` makes a group. Returns its `id`, and all `groups` |
 | `POST /api/v1/groups/ID` | Changes the `name`, the `podcasts` or both. `podcasts` is the whole new list. Returns the same |
 | `DELETE /api/v1/groups/ID` | Deletes the group, its podcasts stay. Returns all `groups` |
+| `POST /api/v1/order` | `{"list": "Title", "oldest_first": true}` changes the order of one list, named like in `oldest_first` above. Returns the new `oldest_first` |
 | `POST /api/v1/episodes/ID/download` | Downloads it to the server |
 | `DELETE /api/v1/episodes/ID/download` | Deletes that download. The episode stays listed |
 | `POST /api/v1/episodes/ID/silence` | Asks for the pauses of an episode, see below |
