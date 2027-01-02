@@ -9,7 +9,7 @@ from urllib.parse import quote
 import nh3
 from flask import Blueprint, abort, current_app, g, jsonify, redirect, request, send_file
 from . import paths
-from .db import SETTING_LIMITS, changeSettings, countUnplayed, currentTimeDB, episodesPlayedDB, gatherDownloadLimits, gatherOldestFirst, gatherPlayableEpisodes, gatherPodcastSources, gatherProgress, gatherSettings, gatherSupportLinks, getChaptersDB, getDescriptionDB, getEpisodeDB, getSilence, playQueue, setDownloadLimit, setOldestFirst, takeOverDB
+from .db import SETTING_LIMITS, changeSettings, countUnplayed, currentTimeDB, episodesPlayedDB, gatherDownloadLimits, gatherOldestFirst, gatherPlayableEpisodes, gatherPodcastSources, gatherProgress, gatherSettings, gatherSpeeds, gatherSupportLinks, getChaptersDB, getDescriptionDB, getEpisodeDB, getSilence, playQueue, setDownloadLimit, setOldestFirst, setSpeed, takeOverDB
 from .episode_extras import fetchChaptersOnce
 from .new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload
 from .silence import canScan
@@ -63,7 +63,7 @@ def createApi(db_file):
 
     @api.route("/")
     def status():
-        return jsonify(name="YAPM", version=1, device=g.device["name"], played_percent=gatherSettings(db_file)["played_percent"], can_skip_silence=canScan(), can_edit_groups=True, oldest_first=gatherOldestFirst(db_file))
+        return jsonify(name="YAPM", version=1, device=g.device["name"], played_percent=gatherSettings(db_file)["played_percent"], can_skip_silence=canScan(), can_edit_groups=True, oldest_first=gatherOldestFirst(db_file), speeds=gatherSpeeds(db_file))
 
     @api.route("/podcasts")
     def podcasts():
@@ -119,6 +119,17 @@ def createApi(db_file):
             abort(404, "No such list")
         setOldestFirst(db_file, name, int(oldest_first))
         return jsonify(oldest_first=gatherOldestFirst(db_file))
+
+    # A podcast's own speed, for every device. null removes it
+    @api.route("/speed", methods=["POST"])
+    def change_speed():
+        body = readBody()
+        if "speed" not in body:
+            abort(400, "speed is missing")
+        problem = setSpeed(db_file, body.get("podcast"), body["speed"])
+        if problem:
+            abort(404 if problem == "No such podcast" else 400, problem)
+        return jsonify(speeds=gatherSpeeds(db_file))
 
     # Every episode that can be played, newest first
     @api.route("/episodes")

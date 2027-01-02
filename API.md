@@ -17,7 +17,7 @@ Errors have a status and a reason, like `{"error": "No such episode"}`. 401 mean
 ## Reading
 | Address | What you get |
 |---|---|
-| `GET /api/v1/` | Version, the name of this app, and `played_percent`: how far into an episode to mark it as played. `can_edit_groups` is true if apps can make and change groups. `oldest_first` has the lists that are shown and played oldest first: titles of podcasts, `group:ID`, or an empty text for the list of all podcasts. Older servers leave it out, and then apps can't change it |
+| `GET /api/v1/` | Version, the name of this app, and `played_percent`: how far into an episode to mark it as played. `can_edit_groups` is true if apps can make and change groups. `oldest_first` has the lists that are shown and played oldest first: titles of podcasts, `group:ID`, or an empty text for the list of all podcasts. Older servers leave it out, and then apps can't change it. `speeds` has the podcasts with a speed of their own, like `{"Title": 1.5}`. Play the others at the speed that was chosen on the device. Older servers leave it out too |
 | `GET /api/v1/podcasts` | `title`, `image`, `unplayed`, `oldest_first`, `support_link` |
 | `GET /api/v1/groups` | `id`, `name`, `oldest_first`, and `podcasts` with their titles. Older servers answer 404 |
 | `GET /api/v1/episodes` | Every episode, newest first: `id`, `title`, `podcast`, `date`, `length` in seconds or null, `image`, `downloaded`, `audio` |
@@ -56,6 +56,7 @@ Each episode in the list can have:
 | `POST /api/v1/groups/ID` | Changes the `name`, the `podcasts` or both. `podcasts` is the whole new list. Returns the same |
 | `DELETE /api/v1/groups/ID` | Deletes the group, its podcasts stay. Returns all `groups` |
 | `POST /api/v1/order` | `{"list": "Title", "oldest_first": true}` changes the order of one list, named like in `oldest_first` above. Returns the new `oldest_first` |
+| `POST /api/v1/speed` | `{"podcast": "Title", "speed": 1.5}` gives a podcast its own speed on every device, and `null` removes it. It can be 0.75, 1, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5, 1.6, 1.7, 1.75, 1.8, 1.9, 2, 2.25, 2.5, 2.75 or 3. Returns the new `speeds` |
 | `POST /api/v1/episodes/ID/download` | Downloads it to the server |
 | `DELETE /api/v1/episodes/ID/download` | Deletes that download. The episode stays listed |
 | `POST /api/v1/episodes/ID/silence` | Asks for the pauses of an episode, see below |

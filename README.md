@@ -231,6 +231,8 @@ The player saves its position every 10 seconds and when it pauses. Only the devi
 
 The queue and played marks are shared. The playback speed, skipping silence and the sleep timer belong to each browser.
 
+Tick **Only this podcast** next to the speed to give a podcast its own speed. That one is shared too, so it is the same on all your devices.
+
 ## Skipping silence
 **Skip silence** is next to the speed in the player, and each browser and phone has its own. The player jumps over every pause longer than half a second, and leaves about a third of a second of it.
 
