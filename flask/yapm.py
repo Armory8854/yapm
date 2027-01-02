@@ -14,7 +14,7 @@ from bin.auth import initAuth
 from bin.new_podcast_download import NO_DOWNLOADS, downloadEpisode, downloadNewFunction, downloading, removeDownload, updateFeedNow
 from bin.new_podcast_source import newPodcastSource
 from bin.episode_extras import fetchChaptersOnce
-from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, playQueue, withinLimits, getSilence
+from bin.db import initDB, gatherSettings, updateDB, gatherPlayableEpisodes, removePodcastSource, gatherPodcastSources, episodesPlayedDB, currentTimeDB, takeOverDB, getCurrentTimeDB, getChaptersDB, getDescriptionDB, countUnplayed, countMissing, gatherDownloadLimits, setDownloadLimit, gatherSupportLinks, setSupportLink, getEpisodeDB, gatherOldestFirst, setOldestFirst, SPEEDS, gatherSpeeds, setSpeed, playQueue, withinLimits, getSilence
 from bin.silence import canScan
 from bin.groups import LONGEST_NAME, deleteGroup, findGroup, gatherGroups, saveGroup
 from bin.stats import gatherStats, lengthText, listeningProblem, saveListening
@@ -114,7 +114,7 @@ def create_app():
     # The player is on every page
     @app.context_processor
     def playerOptions():
-        return {"can_skip_silence": canScan()}
+        return {"can_skip_silence": canScan(), "speeds": SPEEDS}
 
     def downloadSchedule():
         schedule.every().hour.do(safeDownload)
@@ -274,6 +274,15 @@ def create_app():
         if request.method == "POST":
             setOldestFirst(db_file, request.json.get('podcast'), 1 if request.json.get('oldest_first') else 0)
         return jsonify(gatherOldestFirst(db_file))
+
+    # The podcasts that have a speed of their own
+    @app.route("/speeds", methods=["GET", "POST"])
+    def speeds(name=None):
+        if request.method == "POST":
+            problem = setSpeed(db_file, request.json.get('podcast'), request.json.get('speed'))
+            if problem:
+                return jsonify(error=problem), 400
+        return jsonify(gatherSpeeds(db_file))
 
     # Ids of the episodes that play next. The action is add, next (to the front), remove or move (by step places)
     @app.route("/queue", methods=["GET", "POST"])

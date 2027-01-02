@@ -48,6 +48,9 @@ let playedPercent = 100;    // how far into an episode it counts as played, from
 let pastMark = false;       // the episode got that far, so it is not marked again until it goes back
 let chapters = [];
 let speed = 1;
+let usualSpeed = 1;         // chosen in this browser, for podcasts without their own
+let ownSpeeds = new Map();  // by the title of the podcast, the same on every device
+let pendingSpeed = Promise.resolve();
 let pauses = [];            // [start, end] of each one to skip
 let skipSilence = false;    // chosen in this browser
 let silence = null;         // the pauses that the server found, and the length of its file
@@ -462,8 +465,10 @@ async function refreshEpisodes() {
   const refresh = ++latestRefresh;
   refreshQueue();
   try {
+    const speeds = ownSpeeds;
     // Anything that was just changed has to be saved before asking for it
     await pendingOrder;
+    await pendingSpeed;
     // More can be marked while waiting
     let marks;
     do {
@@ -471,12 +476,13 @@ async function refreshEpisodes() {
       await marks;
     } while (marks !== pendingMarks);
     const changes = playedChanges;
-    const [found, order, percent, folders] = await Promise.all(['/episodes', '/oldest-first', '/played-percent', '/groups'].map(async (url) => (await apiFetch(url)).json()));
+    const [found, order, percent, folders, newSpeeds] = await Promise.all(['/episodes', '/oldest-first', '/played-percent', '/groups', '/speeds'].map(async (url) => (await apiFetch(url)).json()));
     if (refresh !== latestRefresh) return;
-    // Something was marked while the server was answering, so the answer may be too old
-    if (changes !== playedChanges) return refreshEpisodes();
+    // Something was changed while the server was answering, so the answer may be too old
+    if (changes !== playedChanges || speeds !== ownSpeeds) return refreshEpisodes();
     oldestFirst = order;
     playedPercent = percent;
+    ownSpeeds = new Map(Object.entries(newSpeeds));
     groups = new Map(folders.map((group) => [`group:${group.id}`, new Set(group.podcasts)]));
     // Its group was deleted
     if (/^group:\d+$/.test(queue) && !groups.has(queue)) queue = '';
@@ -485,7 +491,8 @@ async function refreshEpisodes() {
     episodes = found;
     // Keeps playing even if it was removed
     current = episodes.find((episode) => episode.id === current?.id) || current;
-    if (!current) loadFirstEpisode();
+    if (current) useSpeed();
+    else loadFirstEpisode();
     showEpisodeList();
   } catch (error) {
     console.error(error);
@@ -772,6 +779,7 @@ async function loadEpisode(episode, autoplay, before = null) {
   usePauses(null);
   lastSaved = null;
   showEpisode(episode);
+  useSpeed();
   localStorage.setItem(LAST_EPISODE_KEY, JSON.stringify({ id: episode.id, queue, before }));
 
   // Load before waiting for anything, while the browser still counts this as a click
@@ -1326,14 +1334,42 @@ function setSpeed(chosen) {
   checkPauses();
 }
 
-function restoreSpeed() {
+// The podcast's own speed, or else the usual one
+function useSpeed() {
+  const chosen = ownSpeeds.get(current?.artist) ?? usualSpeed;
+  byId('speed-select').value = chosen;
+  byId('own-speed').checked = ownSpeeds.has(current?.artist);
+  if (chosen !== speed) setSpeed(chosen);
+}
+
+// Without a speed, the podcast goes back to the usual one
+function saveOwnSpeed(podcast, chosen) {
+  // A new map, so refreshEpisodes can tell that it changed
+  ownSpeeds = new Map(ownSpeeds);
+  if (chosen) ownSpeeds.set(podcast, chosen);
+  else ownSpeeds.delete(podcast);
+  useSpeed();
+  // One after the other, so that an older speed can't arrive last
+  pendingSpeed = pendingSpeed.then(() => post('/speeds', { podcast, speed: chosen })).catch((error) => {
+    console.error(error);
+    showNotice('Could not save the speed. Check your connection and try again.');
+  });
+}
+
+function connectSpeed() {
   const select = byId('speed-select');
   const saved = localStorage.getItem(SPEED_KEY);
-  if ([...select.options].some((option) => option.value === saved)) select.value = saved;
-  setSpeed(Number(select.value));
+  if ([...select.options].some((option) => option.value === saved)) usualSpeed = Number(saved);
+  useSpeed();
   select.addEventListener('change', () => {
+    const chosen = Number(select.value);
+    if (byId('own-speed').checked) return saveOwnSpeed(current.artist, chosen);
+    usualSpeed = chosen;
     localStorage.setItem(SPEED_KEY, select.value);
-    setSpeed(Number(select.value));
+    useSpeed();
+  });
+  byId('own-speed').addEventListener('change', (event) => {
+    saveOwnSpeed(current.artist, event.target.checked ? speed : null);
   });
 }
 
@@ -1569,7 +1605,7 @@ function connectMediaSession() {
 // Left over from the last visit. The first episode waits for this before it asks for its position
 connectListening();
 pendingSave = sendAllUnsaved();
-restoreSpeed();
+connectSpeed();
 connectSilence();
 connectAudio();
 connectSleep();

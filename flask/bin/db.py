@@ -106,6 +106,8 @@ def addNewColumns(db_file):
         # The order of each podcast's list, and of the list of all podcasts
         ("podcasts", "oldest_first", "INTEGER DEFAULT 0"),
         ("settings", "oldest_first", "INTEGER DEFAULT 0"),
+        # Empty uses the speed of the browser or phone
+        ("podcasts", "speed", "REAL"),
         # How far into an episode it counts as played, 100 is only at the end
         ("settings", "played_percent", "INTEGER DEFAULT 95"),
         # Ids of the episodes that play next, as a JSON list
@@ -150,6 +152,7 @@ def initDB(db_file):
             download_limit INTEGER,
             support_link TEXT,
             oldest_first INTEGER DEFAULT 0,
+            speed REAL,
             UNIQUE(podcast_url)
         );"""
         init_settings_command = """ CREATE TABLE IF NOT EXISTS settings(
@@ -388,6 +391,29 @@ def setOldestFirst(db_file, podcast_title, oldest_first):
         executeDB(db_file, "UPDATE podcasts SET oldest_first=? WHERE podcast_title=?", (oldest_first, podcast_title))
     else:
         executeDB(db_file, "UPDATE settings SET oldest_first=?", (oldest_first,))
+
+# Speed of each podcast #
+## The speeds to choose from. Smaller steps up to 2x, where they are easier to hear
+SPEEDS = (0.75, 1, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5, 1.6, 1.7, 1.75, 1.8, 1.9, 2, 2.25, 2.5, 2.75, 3)
+
+## Only the podcasts with a speed of their own, by title
+def gatherSpeeds(db_file):
+    con = sqlite3.connect(db_file)
+    rows = con.execute("SELECT podcast_title, speed FROM podcasts WHERE speed IS NOT NULL").fetchall()
+    con.close()
+    return dict(rows)
+
+## None goes back to the speed of the browser or phone. Returns what is wrong, or None if it was saved
+def setSpeed(db_file, podcast_title, speed):
+    if not isinstance(podcast_title, str):
+        return "podcast has to be a title"
+    if speed is not None and (isinstance(speed, bool) or speed not in SPEEDS):
+        return "speed has to be null, or one of " + ", ".join(map(str, SPEEDS))
+    con = sqlite3.connect(db_file)
+    found = con.execute("UPDATE podcasts SET speed=? WHERE podcast_title=?", (speed, podcast_title)).rowcount
+    con.commit()
+    con.close()
+    return None if found else "No such podcast"
 
 # Play queue #
 ## Changes the queue and returns it, or only returns it without an action. Takes one change at a time
